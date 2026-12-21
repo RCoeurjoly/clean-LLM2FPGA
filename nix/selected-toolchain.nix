@@ -27,7 +27,7 @@ let
   yosys = pkgs.callPackage (recipes + /graph-yosys.nix) {};
   calyxDriver = pkgs.callPackage (recipes + /graph-calyx-passes.nix) {
     inherit circt;
-    circtSource = inputs.graph-circt-src;
+    circtSource = circt.src;
     inherit (circtPackages) mlir libllvm;
   };
   fetchModelFile = file: hash: pkgs.fetchurl {
