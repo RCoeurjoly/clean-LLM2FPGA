@@ -11,14 +11,12 @@ stdenv.mkDerivation {
       patch -p1 < ${./patches/graph-memref-row-major-flatten.patch}
       cp ${circtSource}/lib/Dialect/Calyx/Export/CalyxEmitter.cpp CalyxEmitter.cpp
       chmod u+w CalyxEmitter.cpp
-      patch -p1 < ${./patches/graph-calyx-reference-primitive-export.patch}
       patch -p1 < ${./patches/graph-calyx-group-extern-files.patch}
       patch -p1 < ${./patches/graph-calyx-port-interval-export.patch}
       patch -p1 < ${./patches/graph-calyx-typed-invoke-bindings.patch}
       patch -p1 < ${./patches/calyx-exact-float-constants.patch}
       cp ${circtSource}/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp SCFToCalyx.cpp
       chmod u+w SCFToCalyx.cpp
-      patch -p1 < ${./patches/graph-calyx-input-origin.patch}
       patch -p1 < ${./patches/graph-calyx-typed-block-names.patch}
       patch -p1 < ${./patches/graph-calyx-cached-comb-inlining.patch}
       patch -p1 < ${./patches/graph-calyx-control-flow-dependency.patch}

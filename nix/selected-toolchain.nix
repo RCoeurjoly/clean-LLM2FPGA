@@ -1,6 +1,7 @@
 { inputs, system }:
 let
   pkgs = import inputs.nixpkgs { inherit system; };
+  synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
   pkgsLlvm21 = import inputs.nixpkgs-llvm21 {
     inherit system;
     config.allowUnfreePredicate = pkg: builtins.elem (pkgs.lib.getName pkg) [ "torch" ];
@@ -20,11 +21,11 @@ let
     calyxSrc = inputs.calyx-src;
     inherit hardfloat;
   };
-  verifier = pkgs.callPackage (recipes + /graph-four-state-verifier.nix) {};
+  verifier = synthesisPkgs.callPackage (recipes + /graph-four-state-verifier.nix) {};
   backend = pkgsLlvm21.callPackage (recipes + /graph-calyx-backend.nix) {
     inherit calyx;
   };
-  yosys = pkgs.callPackage (recipes + /graph-yosys.nix) {};
+  yosys = synthesisPkgs.yosys;
   calyxDriver = pkgs.callPackage (recipes + /graph-calyx-passes.nix) {
     inherit circt;
     circtSource = circt.src;

@@ -4,6 +4,8 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/master";
     nixpkgs-llvm21.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Synthesis tools can track a newer release independently of the LLVM SDKs.
+    nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     # The packaging flake selects the matching CIRCT and LLVM sources.
     graph-circt-nix = {

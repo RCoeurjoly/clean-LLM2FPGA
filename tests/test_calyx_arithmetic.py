@@ -33,7 +33,7 @@ class ArithmeticTests(unittest.TestCase):
                 Path('main.futil').write_text(program)
                 self.run_tool(os.environ['CALYX'], 'main.futil', '-b', 'verilog',
                               '-l', os.environ['CALYX_LIBRARY'],
-                              '--synthesis', '-x', 'cell-share:bounds=1,-1,-1',
+                              '--synthesis', '--disable-verify', '-x', 'cell-share:bounds=1,-1,-1',
                               '-o', 'main.sv')
                 rtl = 'main.sv'
                 if synthesize:

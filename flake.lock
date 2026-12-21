@@ -176,6 +176,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-synthesis": {
+      "locked": {
+        "lastModified": 1796208495,
+        "narHash": "sha256-G8xrdE/SekvMGFcFUBT6yRhWtfuewfq9tCb70HiSy3k=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "ddb397fda8b255035d717e1d2b9170f57a8edfc7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.11",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "calyx-src": "calyx-src",
@@ -183,7 +199,8 @@
         "graph-circt-nix": "graph-circt-nix",
         "kev-gpt-src": "kev-gpt-src",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-llvm21": "nixpkgs-llvm21"
+        "nixpkgs-llvm21": "nixpkgs-llvm21",
+        "nixpkgs-synthesis": "nixpkgs-synthesis"
       }
     },
     "slang-src": {

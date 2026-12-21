@@ -10,32 +10,18 @@ let
     ./patches/graph-calyx-signed-divider-sharing.patch
     ./patches/graph-calyx-bounded-priority.patch
     ./patches/graph-calyx-balanced-merged-guards.patch
-    ./patches/graph-calyx-bounded-disjoint-checks.patch
-    ./patches/graph-calyx-synthesis-check-dependencies.patch
     ./patches/graph-calyx-intern-guards.patch
-    ./patches/graph-calyx-phase-logging.patch
     ./patches/graph-calyx-bounded-parser.patch
     ./patches/graph-calyx-live-control-ranges.patch
     ./patches/graph-calyx-unit-bound-conflicts.patch
     ./patches/graph-calyx-packed-conflicts.patch
-    ./patches/graph-calyx-memory-stats.patch
-    ./patches/graph-calyx-simplify-memory-stats.patch
-    ./patches/graph-calyx-simplify-cleanup.patch
-    ./patches/graph-calyx-component-cleanup.patch
     ./patches/graph-calyx-type-graph-lifetime.patch
-    ./patches/graph-calyx-invoke-memory-stats.patch
     ./patches/graph-calyx-invoke-port-summary.patch
-    ./patches/graph-calyx-invoke-timing.patch
-    ./patches/graph-calyx-invoke-debug-snapshots.patch
     ./patches/graph-calyx-invoke-cleanup-schedule.patch
-    ./patches/graph-calyx-static-promotion-diagnostics.patch
-    ./patches/graph-calyx-promotion-cleanup.patch
-    ./patches/graph-calyx-pass-memory-boundaries.patch
   ];
   postPatch = (old.postPatch or "") + ''
     cp ${../compiler/native/calyx/LiveControlSet.rs} calyx/opt/src/analysis/live_control_set.rs
     cp ${../compiler/native/calyx/PackedConflictGraph.rs} calyx/utils/src/packed_conflict_graph.rs
-    cp ${../compiler/native/calyx/CompilerMemory.rs} calyx/utils/src/compiler_memory.rs
   '';
   passthru = (old.passthru or {}) // {
     tests = package.overrideAttrs (built: {
