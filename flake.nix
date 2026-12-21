@@ -23,10 +23,14 @@
   outputs = inputs@{ flake-utils, ... }:
     flake-utils.lib.eachSystem [ "x86_64-linux" ] (system:
       let
+        pkgs = import inputs.nixpkgs { inherit system; };
         tools = import ./nix/selected-toolchain.nix { inherit inputs system; };
         direct = import ./nix/direct { inherit inputs system tools; };
         torchao = import ./nix/torchao { inherit inputs system tools; };
       in {
+        devShells.default = pkgs.mkShellNoCC {
+          packages = [ pkgs.cloc ];
+        };
         packages = tools // {
           default = direct.stages.netlist;
           direct-quantized = direct.stages.quantized;
