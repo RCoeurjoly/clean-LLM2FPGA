@@ -3,9 +3,10 @@ project(LLM2FPGACalyxPasses LANGUAGES C CXX)
 find_package(MLIR REQUIRED CONFIG)
 find_package(CIRCT REQUIRED CONFIG)
 add_executable(llm2fpga-calyx-opt Driver.cpp PrepareArithmetic.cpp PrepareMath.cpp
-    SCFToCalyx.cpp FlattenMemRefs.cpp)
+    SCFToCalyx.cpp CalyxLoweringUtils.cpp CalyxHelpers.cpp FlattenMemRefs.cpp)
+target_include_directories(llm2fpga-calyx-opt PRIVATE include)
 target_compile_options(llm2fpga-calyx-opt PRIVATE -fno-rtti)
-target_link_libraries(llm2fpga-calyx-opt PRIVATE CIRCTCalyxTransforms CIRCTPipelineOps
+target_link_libraries(llm2fpga-calyx-opt PRIVATE CIRCTSupport CIRCTPipelineOps
     CIRCTCalyx CIRCTHW CIRCTComb MLIROptLib MLIRAffineToStandard MLIRTransforms
     MLIRArithDialect MLIRFuncDialect MLIRMemRefDialect MLIRSCFDialect
     MLIRMathDialect MLIRMathTransforms MLIRControlFlowDialect MLIRControlFlowTransforms)

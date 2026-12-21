@@ -1,14 +1,7 @@
-{ inputs, system }:
+{ inputs, system, pkgs, pkgsLlvm21 }:
 let
-  pkgs = import inputs.nixpkgs { inherit system; };
   synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
-  pkgsLlvm21 = import inputs.nixpkgs-llvm21 {
-    inherit system;
-    config.allowUnfreePredicate = pkg: builtins.elem (pkgs.lib.getName pkg) [ "torch" ];
-  };
-  python = pkgsLlvm21.python311;
   recipes = ../source/toolchain/nix;
-  torch = import (recipes + /graph-toolchain.nix) { pkgs = pkgsLlvm21; inherit python; };
   circtPackages = inputs.graph-circt-nix.packages.${system};
   circt = (circtPackages.circt.override { enableSlang = false; }).overrideAttrs (old: {
     patches = (old.patches or []) ++ [
@@ -21,11 +14,6 @@ let
     calyxSrc = inputs.calyx-src;
     inherit hardfloat;
   };
-  verifier = synthesisPkgs.callPackage (recipes + /graph-four-state-verifier.nix) {};
-  backend = pkgsLlvm21.callPackage (recipes + /graph-calyx-backend.nix) {
-    inherit calyx;
-  };
-  yosys = synthesisPkgs.yosys;
   calyxDriver = pkgs.callPackage (recipes + /graph-calyx-passes.nix) {
     inherit circt;
     circtSource = circt.src;
@@ -42,13 +30,15 @@ let
         "sha256-B/lgnqiCuBY/87I9QOK4LLcV1AljG+sVyEsWTzh32uc="; }
   ];
 in {
-  graph-torch-mlir = torch.torchMlir;
-  graph-torch-mlir-sdk = torch.mlir;
+  graph-torch-mlir = pkgsLlvm21.callPackage (recipes + /graph-torch-mlir.nix) {
+    python = pkgsLlvm21.python311;
+  };
+  graph-torch-mlir-sdk = circtPackages.mlir;
   graph-circt = circt;
   graph-calyx-opt = calyxDriver;
-  graph-calyx-backend = backend;
-  graph-yosys = yosys;
-  graph-four-state-verifier = verifier;
+  graph-calyx-backend = pkgsLlvm21.callPackage (recipes + /graph-calyx-backend.nix) { inherit calyx; };
+  graph-yosys = synthesisPkgs.yosys;
+  graph-four-state-verifier = synthesisPkgs.callPackage (recipes + /graph-four-state-verifier.nix) {};
   model-snapshot = pkgs.runCommand "graph-core-model-snapshot" {} ''
     mkdir -p "$out"
     cp ${snapshot}/config.json "$out/config.json"

@@ -15,6 +15,11 @@ stdenv.mkDerivation {
       patch -p1 < ${./patches/graph-calyx-port-interval-export.patch}
       patch -p1 < ${./patches/graph-calyx-typed-invoke-bindings.patch}
       patch -p1 < ${./patches/calyx-exact-float-constants.patch}
+      mkdir -p include/circt/Dialect/Calyx
+      cp ${circtSource}/include/circt/Dialect/Calyx/CalyxLoweringUtils.h include/circt/Dialect/Calyx/
+      cp ${circtSource}/lib/Dialect/Calyx/Transforms/CalyxLoweringUtils.cpp CalyxLoweringUtils.cpp
+      cp ${circtSource}/lib/Dialect/Calyx/Transforms/CalyxHelpers.cpp CalyxHelpers.cpp
+      chmod u+w include/circt/Dialect/Calyx/CalyxLoweringUtils.h CalyxLoweringUtils.cpp
       cp ${circtSource}/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp SCFToCalyx.cpp
       chmod u+w SCFToCalyx.cpp
       patch -p1 < ${./patches/graph-calyx-typed-block-names.patch}

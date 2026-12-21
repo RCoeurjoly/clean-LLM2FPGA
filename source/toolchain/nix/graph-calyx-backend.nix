@@ -11,13 +11,10 @@ let
     ./patches/graph-calyx-bounded-priority.patch
     ./patches/graph-calyx-balanced-merged-guards.patch
     ./patches/graph-calyx-intern-guards.patch
-    ./patches/graph-calyx-bounded-parser.patch
     ./patches/graph-calyx-live-control-ranges.patch
     ./patches/graph-calyx-unit-bound-conflicts.patch
     ./patches/graph-calyx-packed-conflicts.patch
-    ./patches/graph-calyx-type-graph-lifetime.patch
     ./patches/graph-calyx-invoke-port-summary.patch
-    ./patches/graph-calyx-invoke-cleanup-schedule.patch
   ];
   postPatch = (old.postPatch or "") + ''
     cp ${../compiler/native/calyx/LiveControlSet.rs} calyx/opt/src/analysis/live_control_set.rs

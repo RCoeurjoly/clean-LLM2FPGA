@@ -45,7 +45,7 @@ The audit inspected upstream source at the revisions listed in section 10. An ab
 
 ### 2.1. Calyx (26 patches, 848 LOC)
 
-The pinned Calyx source is from May 2025. The patches modify its parser, compiler passes, intermediate representation, primitives and Verilog backend. Most of the scalability changes remain local at the inspected upstream revision. The two principal build entry points are [`graph-calyx-backend.nix`](../source/toolchain/nix/graph-calyx-backend.nix) and [`core-rtl.nix`](../nix/direct/core-rtl.nix).
+The pinned Calyx source is from May 2025. The patches modify its parser, compiler passes, intermediate representation, primitives and Verilog backend. Most of the scalability changes remain local at the inspected upstream revision. The two principal build entry points are [`graph-calyx-backend.nix`](../source/toolchain/nix/graph-calyx-backend.nix) and [`core-rtl.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/nix/direct/core-rtl.nix).
 
 | Patch file | LOC | Purpose and maintenance assessment |
 |---|---:|---|
@@ -241,10 +241,10 @@ The custom packaging introduces considerable upgrade friction. The build has sep
 | [`graph-calyx-backend.nix`](../source/toolchain/nix/graph-calyx-backend.nix) | 83 | Retire compiler patches and copied Rust modules as upstream accepts them. |
 | [`calyx.nix`](../source/toolchain/nix/calyx.nix) | 74 | Reduce Cargo configuration workarounds and investigate reusable upstream packaging. |
 | [`selected-toolchain.nix`](../nix/selected-toolchain.nix) | 56 | Consolidate package selection and SDK wiring where upstream packages support it. |
-| [`graph-torch-mlir.nix`](../source/toolchain/nix/graph-torch-mlir.nix) | 45 | Investigate reusable upstream Torch-MLIR builds and simplify SDK configuration. |
-| [`graph-toolchain.nix`](../source/toolchain/nix/graph-toolchain.nix) | 43 | Align the LLVM/MLIR SDK with the chosen Torch-MLIR revision. |
+| [`graph-torch-mlir.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-torch-mlir.nix) | 45 | Investigate reusable upstream Torch-MLIR builds and simplify SDK configuration. |
+| [`graph-toolchain.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-toolchain.nix) | 43 | Align the LLVM/MLIR SDK with the chosen Torch-MLIR revision. |
 | [`graph-calyx-passes.nix`](../source/toolchain/nix/graph-calyx-passes.nix) | 38 | Use standard CIRCT tools after upstream adoption of the necessary passes and fixes. |
-| [`graph-nanobind.nix`](../source/toolchain/nix/graph-nanobind.nix) | 33 | Evaluate the maintained Nixpkgs nanobind package. |
+| [`graph-nanobind.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-nanobind.nix) | 33 | Evaluate the maintained Nixpkgs nanobind package. |
 | [`graph-yosys.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-yosys.nix) | 22 | Adopt a recent Nixpkgs Yosys and retire unnecessary overrides. |
 | [`hardfloat.nix`](../source/toolchain/nix/hardfloat.nix) | 20 | Small packaging obligation for the upstream primitive implementation. |
 | [`graph-four-state-verifier.nix`](../source/toolchain/nix/graph-four-state-verifier.nix) | 14 | Use an upstream Icarus revision containing PR #1412 and retain the regression check. |
@@ -409,3 +409,13 @@ Unmodified Yosys 0.71 completed the full TorchAO RTLIL stage, reporting zero str
 The full TorchAO synthesis trial using unmodified Yosys 0.71 subsequently completed preparation and DSP/coarse synthesis with zero structural problems and mapped all 634 memories through `memory_libmap`. The trial was stopped during BRAM technology-template expansion because the thousands of distinct initialized RAM configurations made the remaining run substantially longer than the completed regression and RTL builds. Final Xilinx primitive expansion and JSON netlist emission remain unverified. The small model-memory regression completed its Xilinx synthesis and JSON export successfully.
 
 The final `nix flake check --offline --no-write-lock-file` completed successfully against the working tree, and every remaining patch file has a corresponding Nix build reference.
+
+### Second reduction
+
+- Both variants now share the [Nix pipeline](../nix/pipeline.nix) and [synthesis stages](../nix/synthesis.nix). The 38 package names and seven checks remain available. Excluding Markdown, `cloc --fmt=1 .` dropped from 3,348 to 2,512 lines.
+- Calyx now uses upstream parsing, conflict graph lifetimes and cleanup scheduling. The invoke pass scans the callee once per invocation. Both TinyStories builds matched all 188 RTL module bodies and 1,525 memory images from `1efefa59`. Larger designs may need more memory. All seven checks passed, and a small DSP and block RAM design passed through JSON export. Full-model synthesis was not repeated.
+
+- The three CIRCT scalability patches for combinational inlining, unused-group elimination and memory-port lookup now modify the original upstream lowering utilities. Their combined cloc code count decreased from 268 to 62. The driver compiles the corresponding upstream utility and helper sources alongside SCF-to-Calyx, so the existing recursive inliner, group deletion rule and memory-width legalization are reused. Both control-use caches retain conservative handling of unknown symbol uses, and the memory index is populated by the existing memory registration method.
+- The [official Torch-MLIR wheel release](https://github.com/llvm/torch-mlir-release/releases/download/dev-wheels/torch_mlir-20260401.769-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl) provides the Python bindings, execution engine and optimizer. The pinned wheel's SHA-256 is `90727daab3268a4dd5acae3a22323d74a045da69c33d8495bc1bff8bc34efede`. Nix's standard Python wheel builder and automatic ELF patching package it. This removes the custom LLVM/MLIR and nanobind builds, plus the two Torch-MLIR build patches. The remaining `mlir-opt` invocations use CIRCT's March SDK. The `graph-torch-mlir-sdk` flake output resolves to that SDK.
+- Both complete model variants produce byte-identical loop IR and arithmetic IR with the new wheel and SDK. Their Calyx and Futil files match after normalizing primitive paths. Both qparams tests and all eleven arithmetic tests pass.
+- The buffer-freezing workaround remains applicable to the April wheel. Upstream [PR #4658](https://github.com/llvm/torch-mlir/pull/4658) corrected the frozen-buffer import on August 3, 2026. A later compatible wheel could retire that Python workaround.

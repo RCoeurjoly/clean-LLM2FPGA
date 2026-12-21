@@ -1,6 +1,5 @@
-{ inputs, system, baseline, candidate }:
-let pkgs = import inputs.nixpkgs { inherit system; };
-in pkgs.runCommand "tinystories-rtl-comparison" {
+{ pkgs, baseline, candidate }:
+pkgs.runCommand "tinystories-rtl-comparison" {
   nativeBuildInputs = [ pkgs.python3 pkgs.diffutils ];
 } ''
   mkdir "$out"
