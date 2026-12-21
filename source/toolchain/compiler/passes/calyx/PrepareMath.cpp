@@ -9,7 +9,8 @@ using namespace mlir;
 namespace {
 struct Floor : OpRewritePattern<math::FloorOp> {
   using OpRewritePattern::OpRewritePattern;
-  LogicalResult matchAndRewrite(math::FloorOp op, PatternRewriter &b) const final {
+  LogicalResult matchAndRewrite(math::FloorOp op,
+                                PatternRewriter &b) const final {
     auto negative = arith::NegFOp::create(b, op.getLoc(), op.getOperand());
     auto ceil = math::CeilOp::create(b, op.getLoc(), negative);
     auto floor = arith::NegFOp::create(b, op.getLoc(), ceil);
@@ -20,7 +21,9 @@ struct Floor : OpRewritePattern<math::FloorOp> {
 struct PrepareMath : PassWrapper<PrepareMath, OperationPass<ModuleOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PrepareMath)
   StringRef getArgument() const final { return "prepare-calyx-math"; }
-  StringRef getDescription() const final { return "Expand math with MLIR approximations"; }
+  StringRef getDescription() const final {
+    return "Expand math with MLIR approximations";
+  }
   void getDependentDialects(DialectRegistry &r) const final {
     r.insert<arith::ArithDialect, math::MathDialect>();
   }
@@ -35,5 +38,5 @@ struct PrepareMath : PassWrapper<PrepareMath, OperationPass<ModuleOp>> {
       signalPassFailure();
   }
 };
-}
+} // namespace
 void registerPrepareMathPass() { PassRegistration<PrepareMath>(); }

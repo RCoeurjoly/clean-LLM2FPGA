@@ -4,7 +4,8 @@ from pathlib import Path
 import torch
 from torch.ao.quantization.quantize_pt2e import convert_pt2e, prepare_pt2e
 from torch.ao.quantization.quantizer.xnnpack_quantizer import (
-    XNNPACKQuantizer, get_symmetric_quantization_config,
+    XNNPACKQuantizer,
+    get_symmetric_quantization_config,
 )
 from transformers import GPTNeoForCausalLM
 
@@ -13,7 +14,9 @@ class Logits(torch.nn.Module):
     def __init__(self, snapshot):
         super().__init__()
         self.model = GPTNeoForCausalLM.from_pretrained(
-            snapshot, local_files_only=True, attn_implementation='eager',
+            snapshot,
+            local_files_only=True,
+            attn_implementation="eager",
         )
 
     def forward(self, tokens):
@@ -25,8 +28,12 @@ def load_model(snapshot):
 
 
 def token_windows(path):
-    tokens = torch.frombuffer(bytearray(path.read_bytes()), dtype=torch.int32).to(torch.int64)
-    return [window.reshape(1, 32) for window in tokens.split(32) if window.numel() == 32]
+    tokens = torch.frombuffer(bytearray(path.read_bytes()), dtype=torch.int32).to(
+        torch.int64
+    )
+    return [
+        window.reshape(1, 32) for window in tokens.split(32) if window.numel() == 32
+    ]
 
 
 def quantize(model, windows):
@@ -39,7 +46,7 @@ def quantize(model, windows):
     return convert_pt2e(prepared, use_reference_representation=True)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     torch.set_num_threads(1)
     snapshot, calibration, output = sys.argv[1:]
     with torch.no_grad():

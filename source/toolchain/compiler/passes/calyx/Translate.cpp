@@ -4,6 +4,6 @@
 
 int main(int argc, char **argv) {
   circt::calyx::registerToCalyxTranslation();
-  return mlir::failed(mlir::mlirTranslateMain(argc, argv,
-                                           "LLM2FPGA native Calyx export\n"));
+  return mlir::failed(
+      mlir::mlirTranslateMain(argc, argv, "LLM2FPGA native Calyx export\n"));
 }

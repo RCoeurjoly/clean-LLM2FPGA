@@ -53,7 +53,10 @@
           pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value) pipeline.stages;
       in
       {
-        formatter = pkgs.nixfmt-tree;
+        formatter = import ./nix/formatter.nix {
+          inherit pkgs;
+          inherit (pkgsLlvm21) rustfmt;
+        };
         devShells.default = pkgs.mkShellNoCC {
           packages = [ pkgs.cloc ];
         };

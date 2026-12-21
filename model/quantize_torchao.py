@@ -32,20 +32,23 @@ def export_model(model, tokens):
     # Store integer weights as buffers so they can be loaded without gradients.
     for name, value in list(model.named_parameters()):
         if not value.is_floating_point() and not value.is_complex():
-            parent, _, attribute = name.rpartition('.')
+            parent, _, attribute = name.rpartition(".")
             owner = model.get_submodule(parent)
             delattr(owner, attribute)
             owner.register_buffer(attribute, value.detach())
     program = torch.export.export(model, (tokens,), strict=False)
     # Use TorchAO's own implementations, keeping its scale, rounding and range.
-    table = {getattr(torch.ops.torchao, name).default:
-             decompositions[getattr(torch.ops.torchao, name).default]
-             for name in ('choose_qparams_affine', 'quantize_affine')}
+    table = {
+        getattr(torch.ops.torchao, name).default: decompositions[
+            getattr(torch.ops.torchao, name).default
+        ]
+        for name in ("choose_qparams_affine", "quantize_affine")
+    }
     table[torch.ops.aten._int_mm.default] = int_mm
     return program.run_decompositions(table)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     torch.set_num_threads(1)
     snapshot, calibration, output = sys.argv[1:]
     with torch.no_grad():

@@ -11,10 +11,8 @@ impl LiveControlSet {
         if index < self.ranges.len() && self.ranges[index].0 <= value {
             return false;
         }
-        let left = index > 0
-            && self.ranges[index - 1].1.checked_add(1) == Some(value);
-        let right = index < self.ranges.len()
-            && value.checked_add(1) == Some(self.ranges[index].0);
+        let left = index > 0 && self.ranges[index - 1].1.checked_add(1) == Some(value);
+        let right = index < self.ranges.len() && value.checked_add(1) == Some(self.ranges[index].0);
         match (left, right) {
             (true, true) => {
                 self.ranges[index - 1].1 = self.ranges[index].1;

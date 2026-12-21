@@ -1,4 +1,3 @@
-
 #[cfg(test)]
 mod tests {
     use super::LiveControlSet;
@@ -6,18 +5,20 @@ mod tests {
 
     #[test]
     fn all_small_sets_and_intersections_match_hash_sets() {
-        let sets: Vec<_> = (0..256u64).map(|mask| {
-            let mut compact = LiveControlSet::default();
-            let mut reference = HashSet::new();
-            // Non-monotonic insertion exercises joining and extending ranges.
-            for id in [7, 0, 4, 2, 6, 1, 5, 3] {
-                if mask & (1 << id) != 0 {
-                    assert_eq!(compact.insert(id), reference.insert(id));
-                    assert_eq!(compact.insert(id), reference.insert(id));
+        let sets: Vec<_> = (0..256u64)
+            .map(|mask| {
+                let mut compact = LiveControlSet::default();
+                let mut reference = HashSet::new();
+                // Non-monotonic insertion exercises joining and extending ranges.
+                for id in [7, 0, 4, 2, 6, 1, 5, 3] {
+                    if mask & (1 << id) != 0 {
+                        assert_eq!(compact.insert(id), reference.insert(id));
+                        assert_eq!(compact.insert(id), reference.insert(id));
+                    }
                 }
-            }
-            (compact, reference)
-        }).collect();
+                (compact, reference)
+            })
+            .collect();
         for (a, reference_a) in &sets {
             for (b, reference_b) in &sets {
                 assert_eq!(a.is_disjoint(b), reference_a.is_disjoint(reference_b));
