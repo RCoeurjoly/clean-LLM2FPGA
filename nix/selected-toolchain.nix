@@ -3,6 +3,7 @@
   system,
   pkgs,
   pkgsLlvm21,
+  snapshots,
 }:
 let
   synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
@@ -24,22 +25,7 @@ let
     circtSource = circt.src;
     inherit (circtPackages) mlir libllvm;
   };
-  fetchModelFile =
-    file: hash:
-    pkgs.fetchurl {
-      url = "https://huggingface.co/roneneldan/TinyStories-1M/resolve/ac533fb8b4f69c71894bf96badfe11e6294d9fcf/${file}";
-      inherit hash;
-    };
-  snapshot = pkgs.linkFarm "tinystories-1m-hf-snapshot" [
-    {
-      name = "config.json";
-      path = fetchModelFile "config.json" "sha256-/3TDDV67WrHaDy6kea33GXxQS0K1UiqFjDNKuR7UlYw=";
-    }
-    {
-      name = "pytorch_model.bin";
-      path = fetchModelFile "pytorch_model.bin" "sha256-B/lgnqiCuBY/87I9QOK4LLcV1AljG+sVyEsWTzh32uc=";
-    }
-  ];
+  snapshot = snapshots."1M";
 in
 {
   graph-torch-mlir = pkgsLlvm21.callPackage (recipes + /graph-torch-mlir.nix) {

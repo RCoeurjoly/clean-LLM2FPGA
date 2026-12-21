@@ -1,5 +1,5 @@
 {
-  description = "TinyStories-1M quantized PyTorch-to-Xilinx-netlist build";
+  description = "TinyStories quantized PyTorch-to-Xilinx netlists and XC7K480T bitstreams";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/master";
@@ -7,6 +7,15 @@
     # Synthesis tools can track a newer release independently of the LLVM SDKs.
     nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
+    openxc7 = {
+      url = "github:RCoeurjoly/toolchain-nix/aebe5a3cf24ddd84818fb9a96daa96b8b76c796b";
+      inputs.flake-utils.follows = "flake-utils";
+    };
+    # Just the Kintex router fixes from the last board toolchain.
+    kintex-patches = {
+      url = "github:RCoeurjoly/clean-LLM2FPGA/01194deda5e2fe6b4c3a05038531bff6900c6bac";
+      flake = false;
+    };
     # The packaging flake selects the matching CIRCT and LLVM sources.
     graph-circt-nix = {
       url = "git+https://github.com/dtzSiFive/circt-nix?ref=main";
@@ -32,25 +41,49 @@
           inherit system;
           config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "torch";
         };
+        snapshots = import ./nix/tinystories.nix { inherit pkgs; };
         tools = import ./nix/selected-toolchain.nix {
           inherit
             inputs
             system
             pkgs
             pkgsLlvm21
+            snapshots
             ;
         };
         pipeline =
-          torchao:
+          profile: snapshot:
           import ./nix/pipeline.nix {
-            inherit inputs tools torchao;
+            inherit
+              inputs
+              tools
+              profile
+              snapshot
+              ;
             pkgs = pkgsLlvm21;
           };
-        direct = pipeline false;
-        torchao = pipeline true;
+        direct = pipeline "direct" tools.model-snapshot;
+        torchao = pipeline "torchao" tools.model-snapshot;
+        openxc7 = import ./nix/openxc7.nix { inherit inputs pkgs system; };
+        tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
+        boards = builtins.mapAttrs (
+          size: snapshot:
+          let
+            compiler = pipeline "board" snapshot;
+            implementation = import ./nix/board.nix {
+              inherit pkgs tools openxc7;
+              inherit (compiler) python pythonModel;
+              inherit (compiler.stages) rtl quantized;
+            };
+          in
+          {
+            inherit (compiler) checks;
+            stages = compiler.stages // implementation // { check = compiler.checks.board; };
+          }
+        ) (snapshots // { "1M" = tools.model-snapshot; });
         stagePackages =
-          prefix: pipeline:
-          pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value) pipeline.stages;
+          prefix: stages:
+          pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value) stages;
       in
       {
         formatter = import ./nix/formatter.nix {
@@ -62,10 +95,38 @@
         };
         packages =
           tools
-          // stagePackages "direct" direct
-          // stagePackages "torchao" torchao
+          // openxc7
+          // pkgs.lib.mapAttrs' (
+            size: value: pkgs.lib.nameValuePair "tinystories-${size}-snapshot" value
+          ) snapshots
+          // stagePackages "direct" direct.stages
+          // stagePackages "torchao" torchao.stages
+          // stagePackages "board" boards."1M".stages
+          // pkgs.lib.concatMapAttrs (
+            size: board:
+            # The optional Verilator driver checks the 1M model's examples.
+            stagePackages "tinystories-${size}-board" (
+              removeAttrs board.stages [
+                "simulation"
+                "window"
+              ]
+            )
+          ) boards
           // {
             default = direct.stages.netlist;
+            tinystories-board-memory = pkgs.linkFarm "tinystories-board-memory" (
+              pkgs.lib.mapAttrsToList (size: board: {
+                name = "${size}.json";
+                path = board.stages.memory;
+              }) boards
+            );
+            inherit (pkgs) openfpgaloader openocd;
+            board-infer = pkgs.writeShellScriptBin "board-infer" ''
+              export BOARD_TOKENIZER=${tokenizer}
+              exec ${
+                pkgsLlvm21.python311.withPackages (ps: [ ps.tokenizers ])
+              }/bin/python ${./tools/infer.py} "$@"
+            '';
             rtl-comparison = import ./nix/rtl-comparison.nix {
               inherit pkgs;
               baseline = direct.stages.rtl;
@@ -75,6 +136,9 @@
         checks = {
           direct-quantization = direct.checks.quantization;
           torchao-quantization = torchao.checks.quantization;
+          board = boards."1M".checks.board;
+          frames = boards."1M".checks.frames;
+          board-infer = boards."1M".checks.infer tokenizer;
           inherit (direct.checks) qparams model-memory calyx-arithmetic;
           calyx-sharing = tools.graph-calyx-backend.tests;
           simulator = tools.graph-four-state-verifier.tests;

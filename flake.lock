@@ -127,6 +127,23 @@
         "type": "github"
       }
     },
+    "kintex-patches": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793274512,
+        "narHash": "sha256-dWS/wrMaYOkcicTAe4skSrI1YOhdCdRMGt9E8UTUchk=",
+        "owner": "RCoeurjoly",
+        "repo": "clean-LLM2FPGA",
+        "rev": "01194deda5e2fe6b4c3a05038531bff6900c6bac",
+        "type": "github"
+      },
+      "original": {
+        "owner": "RCoeurjoly",
+        "repo": "clean-LLM2FPGA",
+        "rev": "01194deda5e2fe6b4c3a05038531bff6900c6bac",
+        "type": "github"
+      }
+    },
     "llvm-submodule-src": {
       "flake": false,
       "locked": {
@@ -192,15 +209,54 @@
         "type": "github"
       }
     },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1725634671,
+        "narHash": "sha256-v3rIhsJBOMLR8e/RNWxr828tB+WywYIoajrZKFM+0Gg=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "574d1eac1c200690e27b8eb4e24887f8df7ac27c",
+        "type": "github"
+      },
+      "original": {
+        "id": "nixpkgs",
+        "ref": "nixos-unstable",
+        "type": "indirect"
+      }
+    },
+    "openxc7": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": "nixpkgs_2"
+      },
+      "locked": {
+        "lastModified": 1773160997,
+        "narHash": "sha256-TkqLbtg/KU3Jn9ptgvxUiW9brya7Hf+qo3vX2OgM1AI=",
+        "owner": "RCoeurjoly",
+        "repo": "toolchain-nix",
+        "rev": "aebe5a3cf24ddd84818fb9a96daa96b8b76c796b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "RCoeurjoly",
+        "repo": "toolchain-nix",
+        "rev": "aebe5a3cf24ddd84818fb9a96daa96b8b76c796b",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "calyx-src": "calyx-src",
         "flake-utils": "flake-utils",
         "graph-circt-nix": "graph-circt-nix",
         "kev-gpt-src": "kev-gpt-src",
+        "kintex-patches": "kintex-patches",
         "nixpkgs": "nixpkgs",
         "nixpkgs-llvm21": "nixpkgs-llvm21",
-        "nixpkgs-synthesis": "nixpkgs-synthesis"
+        "nixpkgs-synthesis": "nixpkgs-synthesis",
+        "openxc7": "openxc7"
       }
     },
     "slang-src": {

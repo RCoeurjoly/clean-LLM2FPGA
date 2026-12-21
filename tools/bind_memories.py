@@ -16,17 +16,18 @@ def image_bits(value, format):
     return int(value) & ((1 << width) - 1)
 
 
-def bind(program, images, output):
+def memory_shapes(program):
     memories = re.findall(
         r"@external\(1\) (mem_\d+) = seq_mem_d1\((\d+), (\d+), (\d+)\)", program
     )
-    memories = {n: tuple(map(int, (w, s, a))) for n, w, s, a in memories}
-    if memories.get("mem_0") != (64, 32, 5) or memories.get("mem_1") != (
-        32,
-        1608224,
-        21,
-    ):
+    return {n: tuple(map(int, (w, s, a))) for n, w, s, a in memories}
+
+
+def bind(program, images, output, interface=((64, 32, 5), (32, 1608224, 21))):
+    memories = memory_shapes(program)
+    if (memories.get("mem_0"), memories.get("mem_1")) != interface:
         raise ValueError("expected TinyStories token and logits buffers")
+    (input_width, _, input_address), (_, _, output_address) = interface
     if set(memories) != set(images):
         raise ValueError("memory image/cell mismatch")
     output.mkdir(parents=True, exist_ok=True)
@@ -77,10 +78,10 @@ def bind(program, images, output):
     (output / "model.sv").write_text(
         "\n".join(
             [
-                """module model_top(
+                f"""module model_top(
 input clk,reset,go,tokens_write,logits_read,
-input [4:0] tokens_address,input [63:0] tokens_data,
-input [20:0] logits_address,output [31:0] logits_data,
+input [{input_address - 1}:0] tokens_address,input [{input_width - 1}:0] tokens_data,
+input [{output_address - 1}:0] logits_address,output [31:0] logits_data,
 output reg logits_valid,output done);
 always @(posedge clk) logits_valid<=!reset && !go && logits_read;
 assign logits_data=mem_1_read_data;""",

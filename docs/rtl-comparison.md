@@ -1,5 +1,8 @@
 # TinyStories RTL comparison
 
+For incremental inference on the YPCB XC7K480T, see the separate
+[board profile and OpenXC7 build](board-fit.md).
+
 The original `direct-*` packages retain the XNNPACK PT2E input in
 `model/quantize.py`. The separate `torchao-*` packages use the model and scheme
 from `~/TorchLean/compile_tinystories.py`:

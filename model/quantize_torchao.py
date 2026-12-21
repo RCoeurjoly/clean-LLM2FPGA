@@ -25,7 +25,7 @@ def int_mm(left, right):
     return torch.mm(left.to(torch.int32), right.to(torch.int32))
 
 
-def export_model(model, tokens):
+def export_model(model, tokens, *args):
     unwrap_tensor_subclass(model)
     model.requires_grad_(False)
     # PyTorch 2.9's archive loader reconstructs Parameters with requires_grad=True.
@@ -36,7 +36,7 @@ def export_model(model, tokens):
             owner = model.get_submodule(parent)
             delattr(owner, attribute)
             owner.register_buffer(attribute, value.detach())
-    program = torch.export.export(model, (tokens,), strict=False)
+    program = torch.export.export(model, (tokens, *args), strict=False)
     # Use TorchAO's own implementations, keeping its scale, rounding and range.
     table = {
         getattr(torch.ops.torchao, name).default: decompositions[

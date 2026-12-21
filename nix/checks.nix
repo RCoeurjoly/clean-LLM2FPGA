@@ -10,6 +10,8 @@
   torchPath,
   backend,
   quantized,
+  rtl,
+  snapshot,
 }:
 let
   check =
@@ -38,6 +40,30 @@ let
   };
 in
 {
+  frames = check "tinystories-frame-check" "test_frames" [ ../tools/verify_frames.py ] (_: { });
+  infer =
+    tokenizer:
+    check "tinystories-host-check" "test_infer" [ ../tools/infer.py ] (_: {
+      BOARD_TOKENIZER = tokenizer;
+    });
+  board =
+    check "tinystories-board-check" "test_board"
+      (
+        scripts
+        ++ [
+          ../tools/bind_board.py
+          ../tools/bind_memories.py
+          ../tools/board_fit.py
+          ../tools/board_memory.py
+        ]
+      )
+      (_: {
+        MODEL_SNAPSHOT = snapshot;
+        CALIBRATION = calibration;
+        BOARD_MODEL = quantized;
+        BOARD_IMAGES = "${rtl}/images";
+      });
+
   quantization =
     check "tinystories-${variant}quantization-check"
       (if torchao then "test_quantize_torchao" else "test_quantize")
