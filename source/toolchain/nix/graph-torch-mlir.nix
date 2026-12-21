@@ -1,4 +1,10 @@
-{ python, fetchurl, autoPatchelfHook, stdenv, zlib }:
+{
+  python,
+  fetchurl,
+  autoPatchelfHook,
+  stdenv,
+  zlib,
+}:
 python.pkgs.buildPythonPackage rec {
   pname = "torch-mlir";
   version = "20260401.769";
@@ -8,7 +14,16 @@ python.pkgs.buildPythonPackage rec {
     hash = "sha256-kHJ9qrMmik3VrK46IjI9dKBF2mnDPYSVvBv/i8NO/t4=";
   };
   nativeBuildInputs = [ autoPatchelfHook ];
-  buildInputs = [ stdenv.cc.cc.lib zlib ];
-  dependencies = with python.pkgs; [ numpy packaging ];
-  pythonImportsCheck = [ "torch_mlir.ir" "torch_mlir.execution_engine" ];
+  buildInputs = [
+    stdenv.cc.cc.lib
+    zlib
+  ];
+  dependencies = with python.pkgs; [
+    numpy
+    packaging
+  ];
+  pythonImportsCheck = [
+    "torch_mlir.ir"
+    "torch_mlir.execution_engine"
+  ];
 }

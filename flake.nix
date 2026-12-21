@@ -22,36 +22,53 @@
     };
   };
 
-  outputs = inputs@{ flake-utils, ... }:
-    flake-utils.lib.eachSystem [ "x86_64-linux" ] (system:
+  outputs =
+    inputs@{ flake-utils, ... }:
+    flake-utils.lib.eachSystem [ "x86_64-linux" ] (
+      system:
       let
         pkgs = import inputs.nixpkgs { inherit system; };
         pkgsLlvm21 = import inputs.nixpkgs-llvm21 {
           inherit system;
           config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "torch";
         };
-        tools = import ./nix/selected-toolchain.nix { inherit inputs system pkgs pkgsLlvm21; };
-        pipeline = torchao: import ./nix/pipeline.nix {
-          inherit inputs tools torchao;
-          pkgs = pkgsLlvm21;
+        tools = import ./nix/selected-toolchain.nix {
+          inherit
+            inputs
+            system
+            pkgs
+            pkgsLlvm21
+            ;
         };
+        pipeline =
+          torchao:
+          import ./nix/pipeline.nix {
+            inherit inputs tools torchao;
+            pkgs = pkgsLlvm21;
+          };
         direct = pipeline false;
         torchao = pipeline true;
-        stagePackages = prefix: pipeline:
-          pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value)
-            pipeline.stages;
-      in {
+        stagePackages =
+          prefix: pipeline:
+          pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value) pipeline.stages;
+      in
+      {
+        formatter = pkgs.nixfmt-tree;
         devShells.default = pkgs.mkShellNoCC {
           packages = [ pkgs.cloc ];
         };
-        packages = tools // stagePackages "direct" direct // stagePackages "torchao" torchao // {
-          default = direct.stages.netlist;
-          rtl-comparison = import ./nix/rtl-comparison.nix {
-            inherit pkgs;
-            baseline = direct.stages.rtl;
-            candidate = torchao.stages.rtl;
+        packages =
+          tools
+          // stagePackages "direct" direct
+          // stagePackages "torchao" torchao
+          // {
+            default = direct.stages.netlist;
+            rtl-comparison = import ./nix/rtl-comparison.nix {
+              inherit pkgs;
+              baseline = direct.stages.rtl;
+              candidate = torchao.stages.rtl;
+            };
           };
-        };
         checks = {
           direct-quantization = direct.checks.quantization;
           torchao-quantization = torchao.checks.quantization;
@@ -59,5 +76,6 @@
           calyx-sharing = tools.graph-calyx-backend.tests;
           simulator = tools.graph-four-state-verifier.tests;
         };
-      });
+      }
+    );
 }

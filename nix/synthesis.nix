@@ -1,18 +1,27 @@
-{ runCommand, yosys, rtl }:
+{
+  runCommand,
+  yosys,
+  rtl,
+}:
 let
   synth = "synth_xilinx -family xc7 -top model_top -noiopad -noclkbuf";
-  stage = name: commands: runCommand "tinystories-${name}" {} ''
-    mkdir "$out"
-    ${yosys}/bin/yosys -Q -p "
+  stage =
+    name: commands:
+    runCommand "tinystories-${name}" { } ''
+      mkdir "$out"
+      ${yosys}/bin/yosys -Q -p "
+        ${commands}
+      "
+    '';
+  transform =
+    name: input: commands:
+    stage name ''
+      read_rtlil ${input}/model.il;
       ${commands}
-    "
-  '';
-  transform = name: input: commands: stage name ''
-    read_rtlil ${input}/model.il;
-    ${commands}
-    write_rtlil $out/model.il
-  '';
-in rec {
+      write_rtlil $out/model.il
+    '';
+in
+rec {
   rtlil = stage "rtlil" ''
     read_verilog -sv ${rtl}/core.sv ${rtl}/model.sv ${rtl}/memory.sv;
     hierarchy -check -top model_top;

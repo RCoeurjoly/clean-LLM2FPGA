@@ -1,4 +1,8 @@
-{ fetchurl, stdenvNoCC, unzip }:
+{
+  fetchurl,
+  stdenvNoCC,
+  unzip,
+}:
 
 stdenvNoCC.mkDerivation rec {
   pname = "hardfloat";

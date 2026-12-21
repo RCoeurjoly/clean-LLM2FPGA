@@ -1,4 +1,9 @@
-{ rustPlatform, makeWrapper, calyxSrc, hardfloat }:
+{
+  rustPlatform,
+  makeWrapper,
+  calyxSrc,
+  hardfloat,
+}:
 
 rustPlatform.buildRustPackage {
   pname = "calyx";

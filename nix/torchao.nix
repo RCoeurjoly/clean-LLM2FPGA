@@ -1,4 +1,8 @@
-{ buildPythonPackage, fetchurl, torch }:
+{
+  buildPythonPackage,
+  fetchurl,
+  torch,
+}:
 # The toolchain's TorchAO 0.14.1 predates this config's version=2 support.
 # This pure-Python wheel works with the pinned PyTorch 2.9.1 CPU operators.
 buildPythonPackage {
