@@ -1,0 +1,48 @@
+It is critical that we have a clean repo.
+
+I have to understand everyline of this repo.
+
+So lines have to be minimized.
+
+My understanding and desire is for this to be a compiler pipeline architecture: from the raw model from hugging face, we pass that artifact through several gates, until we get the bitstream for the target FPGA.
+
+We quantize the model, using the most reasonable, defensible quantization possible.
+
+We then have a contract, that our RTL, and therefore bitstream, is going to be equivalent, completely equivalent to that quantized model.
+
+we then enter the MLIR part of the pipeline.
+
+After we emit RTL, we use the OpenXC7 tools to produce bitstream.
+
+Stardard usage of any tool is unproblematic, and should warrant only light code review from my part.
+
+Code, like patching upstream tools, adding passes, or something else, is what is extremely risky, and we should only do when we have exhausted upstream passes, and we should be sure that there is no other way. That would need extremely careful, manual, human, code review.
+
+Lines of code is a hard metric. We should aim for very low number of LOC. We use cloc for measuring LOC.
+
+As of now, we have:
+
+---------------------------------------------------------
+Language                 files    blank  comment     code
+---------------------------------------------------------
+Python                      21      274      114     2121
+Nix                         21       32       56     1510
+diff                        29       72      532      684
+Markdown                     4      175        0      677
+Verilog-SystemVerilog        7        8       13      433
+Rust                         4        7        6      302
+C++                          4        6        3      259
+CMake                        1        0        0       53
+Text                         1        3        0       20
+---------------------------------------------------------
+SUM                         92      577      724     6059
+---------------------------------------------------------
+
+I don´t care about markdown, i will delete later, but Rust, C++, Python, SV, should be very low and warrant review, for deletion, and also nix, etc.
+
+Every divergence from these notes, should be cause to stop and pivot, recalibrate.
+
+This file cannot be touched by codex. only human hands can edit it.
+* target board and FPGA
+board, YPCB-00338-1P1
+device, xc7k480tffg1156-2
