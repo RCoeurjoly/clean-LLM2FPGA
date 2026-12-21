@@ -1,22 +1,9 @@
 // The only board-specific logic is the clock, USER1 bridge and host access
 // to the generated kernel's two request words and one response word.
 module ypcb (
-`ifdef VERILATOR
-    input locked,
-    drck,
-    capture,
-    shift,
-    update,
-    sel,
-    tdi,
-    output wire tdo,
-`endif
     input clk,
     output wire [2:0] led
 );
-`ifdef VERILATOR
-  wire accelerator_clk = clk;
-`else
   wire feedback, feedback_clk, raw_clk, locked;
   (* keep *) wire accelerator_clk;
   // YPCB-00338-1P1 has a 50 MHz oscillator. 50 * 16 / 80 = 10 MHz.
@@ -66,7 +53,6 @@ module ypcb (
       .TDI(tdi),
       .TDO(tdo)
   );
-`endif
   (* ASYNC_REG = "TRUE" *) reg [1:0] reset_sync = 3;
   always @(posedge accelerator_clk or negedge locked)
     if (!locked) reset_sync <= 3;

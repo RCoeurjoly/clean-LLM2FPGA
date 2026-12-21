@@ -18,7 +18,7 @@ class ModelMemoryTests(unittest.TestCase):
             root = Path(directory)
             for width, kind, value, expected in cases:
                 with self.subTest(width=width, kind=kind):
-                    bits = image_bits(value, dict(width=width, numeric_type=kind))
+                    bits = image_bits(value, {"width": width, "numeric_type": kind})
                     (root / "image.hex").write_text(f"{bits:x}\n0\n")
                     script = (
                         f'read_verilog -sv "{os.environ["MODEL_MEMORY"]}"; '

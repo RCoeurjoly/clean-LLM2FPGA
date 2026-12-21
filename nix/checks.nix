@@ -4,13 +4,13 @@
   python,
   source,
   scripts,
+  memoryScripts,
   calibration,
   torchao,
   variant,
   torchPath,
   backend,
-  quantized,
-  rtl,
+  stages,
   snapshot,
 }:
 let
@@ -46,31 +46,22 @@ in
     check "tinystories-host-check" "test_infer" [ ../tools/infer.py ] (_: {
       BOARD_TOKENIZER = tokenizer;
     });
-  board =
-    check "tinystories-board-check" "test_board"
-      (
-        scripts
-        ++ [
-          ../tools/bind_board.py
-          ../tools/bind_memories.py
-          ../tools/board_fit.py
-          ../tools/board_memory.py
-        ]
-      )
-      (_: {
-        MODEL_SNAPSHOT = snapshot;
-        CALIBRATION = calibration;
-        BOARD_MODEL = quantized;
-        BOARD_IMAGES = "${rtl}/images";
-      });
+  board = check "tinystories-board-check" "test_board" (scripts ++ memoryScripts) (_: {
+    MODEL_SNAPSHOT = snapshot;
+    CALIBRATION = calibration;
+    BOARD_MODEL = stages.quantized;
+    BOARD_FUTIL = "${stages.futil}/model.futil";
+    BOARD_IMAGES = "${stages.rtl}/images";
+  });
 
   quantization =
     check "tinystories-${variant}quantization-check"
       (if torchao then "test_quantize_torchao" else "test_quantize")
-      (scripts ++ [ ../model/import_torch.py ])
+      (scripts ++ [ ../model/import_torch.py ] ++ pkgs.lib.optional torchao ../tests/test_quantize.py)
       (_: {
-        MODEL_SNAPSHOT = tools.model-snapshot;
+        MODEL_SNAPSHOT = snapshot;
         CALIBRATION = calibration;
+        QUANTIZED_MODEL = "${stages.quantized}/model.pt2";
       });
 
   qparams =
@@ -78,7 +69,7 @@ in
       [ ../model/import_torch.py ../tests/extract_operation.py ]
       (src: {
         PYTHONPATH = "${src}:${src}/tests:${torchPath}";
-        QUANTIZED_MODEL = "${quantized}/model.pt2";
+        QUANTIZED_MODEL = "${stages.quantized}/model.pt2";
         TORCH_OPT = "${tools.graph-torch-mlir}/bin/torch-mlir-opt";
         MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
       });

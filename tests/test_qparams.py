@@ -116,7 +116,7 @@ class QparamsTests(unittest.TestCase):
                         for x in arrays
                     ]
                     engine.invoke("main", *descriptors)
-                    for actual, wanted in zip(arrays[1:], expected):
+                    for actual, wanted in zip(arrays[1:], expected, strict=True):
                         np.testing.assert_array_equal(actual, wanted.numpy())
                 bad = torch.full_like(values, float("nan"))
                 with self.assertRaises(AssertionError):

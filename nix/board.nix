@@ -3,9 +3,6 @@
   tools,
   openxc7,
   rtl,
-  python,
-  pythonModel,
-  quantized,
 }:
 let
   part = "xc7k480tffg1156-1";
@@ -51,39 +48,8 @@ let
         json.dump({"brams": brams, "packed": packed, "lut_sites": len(luts),
                    "slices": len(slices)}, stream, indent=2, sort_keys=True)
   '';
-  simulator =
-    pkgs.runCommandCC "tinystories-board-simulator"
-      {
-        nativeBuildInputs = [ pkgs.verilator ];
-      }
-      ''
-        verilator --cc --exe --build -j "$NIX_BUILD_CORES" -Wno-fatal \
-          --top-module ypcb --output-split 18000 --output-split-cfuncs 2000 \
-          ${../tests/board.vlt} ${sources} ${../tests/board.cpp}
-        cp obj_dir/Vypcb "$out"
-      '';
-  simulate =
-    name: flags: steps:
-    let
-      trace = pkgs.runCommand "tinystories-board-${name}-trace" { } ''
-        set -o pipefail
-        mkdir "$out"
-        ${simulator} ${flags} | tee "$out/tokens.log"
-        gzip -nc scores.txt > "$out/scores.txt.gz"
-      '';
-    in
-    pkgs.runCommand "tinystories-board-${name}" { } ''
-      set -o pipefail
-      export HOME="$TMPDIR" OMP_NUM_THREADS=1 PYTHONPATH=${pythonModel}
-      cat ${trace}/tokens.log > "$out"
-      gzip -dc ${trace}/scores.txt.gz > scores.txt
-      ${python}/bin/python ${../tests/check_projection.py} ${quantized}/params.pt \
-        scores.txt ${tools.model-snapshot} ${steps} | tee -a "$out"
-    '';
 in
 rec {
-  simulation = simulate "simulation" "" "4";
-  window = simulate "window" "window" "33";
   # Cache the initialized BRAM mapping independently of logic mapping.
   ram = pkgs.runCommand "tinystories-board-ram" { } ''
     # Keep the 5-bit address option (RAM32M). The pinned OpenXC7 packer

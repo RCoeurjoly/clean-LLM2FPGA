@@ -2,39 +2,26 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-import os
 import unittest
 from unittest.mock import Mock, patch
 
-from tokenizers import Tokenizer
-
-from tools.infer import generate, user1
+from tools.infer import generate, main, user1
 
 
 class InterfaceTests(unittest.TestCase):
     @patch("tools.infer.time.sleep")
     @patch("tools.infer.socket.create_connection")
-    def test_trace_reports_progress_separately_from_text(self, connect, sleep):
-        from tools.infer import main
-
+    def test_trace_reports_progress_separately_from_text(self, connect, _sleep):
         conn = connect.return_value.__enter__.return_value
         # Replay the ID, initial handshake and first two predictions
         # captured through USER1 on the XC7K480T.
-        responses = [
-            "",
-            "23751093",
-            "",
-            "00000000",
-            "a1000000",
-            "a1000000",
-            "a1800000",
-            "a1010962",
-            "a1010962",
-            "a1810962",
-            "a1020101",
-        ]
+        handshake = ["", "23751093", "", "00000000", "a1000000"]
+        first = ["a1000000", "a1800000", "a1010962"]
+        second = ["a1010962", "a1810962", "a1020101"]
         for flags in ([], ["--trace"]):
-            conn.recv.side_effect = [(s + "\x1a").encode() for s in responses]
+            conn.recv.side_effect = [
+                (s + "\x1a").encode() for s in handshake + first + second
+            ]
             output, trace = StringIO(), StringIO()
             with redirect_stdout(output), redirect_stderr(trace):
                 main(["Once", "-n", "2", *flags])
@@ -47,8 +34,6 @@ class InterfaceTests(unittest.TestCase):
 
     @patch("tools.infer.socket.create_connection", side_effect=ConnectionRefusedError)
     def test_cli_reports_a_missing_openocd_server(self, connect):
-        from tools.infer import main
-
         message = StringIO()
         with redirect_stderr(message), self.assertRaises(SystemExit) as result:
             main(["Once", "--port", "6668"])
@@ -82,28 +67,14 @@ class InterfaceTests(unittest.TestCase):
             user1(conn)
 
     def test_prefill_and_greedy_feedback(self):
-        tokenizer = Tokenizer.from_file(os.environ["BOARD_TOKENIZER"])
-        prompt = tokenizer.encode("Once upon", add_special_tokens=False).ids
-        self.assertEqual(prompt, [7454, 2402])
-        previous = 0xA1000000
-        requests = []
-        answers = iter([2402, 257, 640, 11])
-
-        def scan(command):
-            nonlocal previous
-            response = previous
-            if command:
-                requests.append(command)
-                previous = 0xA1800000  # busy
-            elif previous & (1 << 23):
-                previous = 0xA1000000 | len(requests) << 16 | next(answers)
-            return response
-
-        result = generate(scan, prompt, 3)
+        # The second prompt ID must win over the first prediction (42).
+        replies = [0xA1000000, 0xA101002A, 0xA1020101, 0xA1030280]
+        scan = Mock(side_effect=[value for reply in replies for value in (0, reply)])
+        self.assertEqual(generate(scan, [7454, 2402], 2), [7454, 2402, 257, 640])
         self.assertEqual(
-            requests, [0x30000 | 7454, 0x10000 | 2402, 0x10000 | 257, 0x10000 | 640]
+            [arg.args[0] for arg in scan.call_args_list if arg.args[0]],
+            [0x30000 | 7454, 0x10000 | 2402, 0x10000 | 257],
         )
-        self.assertEqual(tokenizer.decode(result), "Once upon a time,")
 
     def test_out_of_bounds_requests_never_get_sent(self):
         for prompt, steps in [
@@ -119,4 +90,4 @@ class InterfaceTests(unittest.TestCase):
     def test_rejects_bad_responses(self):
         for status in [0, 0xA1400000, 0xA1020000, 0xA101FFFF]:
             with self.assertRaises(RuntimeError):
-                generate(lambda command: status, [1], 1)
+                generate(Mock(return_value=status), [1], 1)

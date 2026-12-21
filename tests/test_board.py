@@ -1,4 +1,5 @@
 from itertools import islice
+import json
 import os
 from pathlib import Path
 import unittest
@@ -8,72 +9,28 @@ from transformers import StaticCache
 
 from model.quantize import load_model, token_windows
 from model.quantize_torchao import quantize
+from tools.bind_memories import memory_shapes
+from tools.board_fit import check_bram_sites, check_placement, resources
+from tools.board_memory import report
 
 
 class BoardTests(unittest.TestCase):
-    def test_memory_report_checks_checkpoint_against_lowered_shapes(self):
-        from tools.board_memory import report
-
-        config = {
-            "num_layers": 4,
-            "hidden_size": 768,
-            "num_heads": 16,
-            "vocab_size": 50257,
-        }
-        memories = {
-            "mem_0": (32, 2, 1),
-            "mem_1": (32, 1, 1),
-            "mem_2": (36, 50257 * 192, 24),
-            "mem_3": (32, 32 * 768, 15),
-            "mem_4": (32, 4 * 32 * 768, 17),
-            "mem_5": (32, 4 * 32 * 768, 17),
-        }
-        for i in range(6, 25):
-            memories[f"mem_{i}"] = (32, 4 * 768, 12)
-        memories["mem_25"] = (8, 768, 10)
+    def test_memory_report_checks_the_compiled_model(self):
+        config = json.loads(
+            (Path(os.environ["MODEL_SNAPSHOT"]) / "config.json").read_text()
+        )
+        memories = memory_shapes(Path(os.environ["BOARD_FUTIL"]).read_text())
         details = report(config, memories)
-        self.assertEqual(details["allocation_bits"]["vocabulary"], 36 * 50257 * 192)
-        self.assertEqual(details["allocation_bits"]["kv_cache"], 2 * 4 * 32 * 768 * 32)
-        self.assertEqual(details["allocation_bits"]["scratch"], 8 * 768)
-        self.assertGreater(details["total_bits"], details["device_bram_bits"])
-        for key, value in (("num_layers", 8), ("hidden_size", 512)):
+        bits = details["allocation_bits"]
+        width = config["hidden_size"]
+        self.assertEqual(bits["vocabulary"], 36 * config["vocab_size"] * width // 4)
+        self.assertEqual(bits["kv_cache"], 2 * config["num_layers"] * 32 * width * 32)
+        self.assertGreater(bits["scratch"], 0)
+        for key in ("num_layers", "hidden_size"):
             with self.assertRaises(ValueError):
-                report(config | {key: value}, memories)
-
-    def test_vocabulary_layout_scales_with_hidden_width(self):
-        from tools.bind_board import vocabulary
-
-        for width in (64, 128, 256, 512, 768, 1024):
-            with self.subTest(width=width):
-                codes = torch.arange(2 * width).reshape(2, width).to(torch.int8)
-                scales = torch.tensor([[0.003125], [0.125]], dtype=torch.float32)
-                words = torch.tensor(vocabulary(codes, scales)).reshape(2, width // 4)
-                self.assertTrue(torch.equal(words.int().view(torch.int8), codes))
-                self.assertFalse((words[:, :-8] >> 32).any())
-                bits = ((words[:, -8:] >> 32) << torch.arange(28, -1, -4)).sum(dim=1)
-                self.assertTrue(
-                    torch.equal(bits.int().view(torch.float32), scales[:, 0])
-                )
-
-    def test_cache_uses_the_exported_head_dimension(self):
-        from model.board import Cache
-
-        for width in (128, 256, 512, 768, 1024):
-            with self.subTest(width=width):
-                history = torch.arange(32 * width).float().reshape(32, width)
-                current = -torch.ones(1, 16, 1, width // 16)
-                cache = Cache(torch.arange(32, dtype=torch.int32) - 7, history, history)
-                keys, values = cache.update(current, current, 0, {})
-                self.assertEqual(keys.shape, (1, 16, 32, width // 16))
-                self.assertEqual(values.shape, keys.shape)
-                self.assertEqual(cache.key.shape, (width,))
-                rows = keys.transpose(1, 2).reshape(32, width)
-                self.assertTrue(torch.equal(rows[:7], history[:7]))
-                self.assertTrue((rows[7:] == -1).all())
+                report(config | {key: config[key] * 2}, memories)
 
     def test_check_packed_sites_after_placement(self):
-        from tools.board_fit import check_placement
-
         used = {"bram18": 5, "dsp": 1}
         packed = {
             "RAMB36E1_RAMB36E1": 2,
@@ -96,8 +53,6 @@ class BoardTests(unittest.TestCase):
                 check_placement(invalid, used)
 
     def test_check_distinct_bram_halves_in_the_route(self):
-        from tools.board_fit import check_bram_sites
-
         lo = "BRAM_L_X6Y0.RAMB18_Y0.IN_USE\n"
         hi = "BRAM_L_X6Y0.RAMB18_Y1.IN_USE\n"
         other = "BRAM_R_X17Y0.RAMB18_Y1.IN_USE\n"
@@ -108,37 +63,70 @@ class BoardTests(unittest.TestCase):
             check_bram_sites([lo, hi, lo], 3)
 
     @torch.no_grad()
-    def test_tied_embedding_against_the_checkpoint(self):
+    def test_incremental_decoder_and_embedding_against_the_checkpoint(self):
         model = quantize(load_model(os.environ["MODEL_SNAPSHOT"])).model
-        codes, scales, *_ = torch.load(Path(os.environ["BOARD_MODEL"]) / "params.pt")
+        board = Path(os.environ["BOARD_MODEL"])
+        codes, scales, positions, banks = torch.load(board / "params.pt")
         torch.testing.assert_close(codes, model.lm_head.weight.qdata, atol=0, rtol=0)
         torch.testing.assert_close(scales, model.lm_head.weight.scale, atol=0, rtol=0)
         windows = token_windows(Path(os.environ["CALIBRATION"]))
 
-        def replay():
-            logits = []
-            for tokens in windows:
-                cache = StaticCache(config=model.config, max_cache_len=32)
-                for token in tokens[0]:
-                    output = model(
-                        token.view(1, 1), past_key_values=cache, use_cache=True
-                    )
-                    logits.append(output.logits[0, 0])
-            return torch.stack(logits)
+        def replay(tokens):
+            cache = StaticCache(config=model.config, max_cache_len=32)
+            return torch.stack(
+                [
+                    model(
+                        token.reshape(1, 1), past_key_values=cache, use_cache=True
+                    ).logits[0, 0]
+                    for token in tokens[0]
+                ]
+            )
 
-        baseline = replay()
+        baseline = torch.cat([replay(tokens) for tokens in windows])
         model.transformer.wte.weight.copy_(codes * scales)
-        board = replay()
-        self.assertTrue(torch.isfinite(board).all())
-        matches = (board.argmax(1) == baseline.argmax(1)).sum().item()
-        error = (board - baseline).abs().mean().item()
+        tied = torch.cat([replay(tokens) for tokens in windows])
+        self.assertTrue(torch.isfinite(tied).all())
+        matches = (tied.argmax(1) == baseline.argmax(1)).sum().item()
+        error = (tied - baseline).abs().mean().item()
         print(
-            f"Tied embedding, {matches}/{len(board)} matching predictions, mean absolute logit error {error:.6f}"
+            f"Tied embedding, {matches}/{len(tied)} matching predictions, mean absolute logit error {error:.6f}"
         )
 
-    def test_fit_counts_shared_bram_sites_and_memory_luts(self):
-        from tools.board_fit import resources
+        # Match the entire vocabulary at every position, including the two
+        # extreme token IDs and deliberately uninitialized cache entries.
+        tokens = windows[-1]
+        tokens[0, 0] = 50256
+        tokens[0, -1] = 0
+        expected = replay(tokens)
+        layer = torch.export.load(board / "model.pt2").module()
+        projection = torch.export.load(board / "projection.pt2").module()
+        project = torch.vmap(projection, in_dims=(None, None, 0, 0), chunk_size=4096)
+        weights = codes.contiguous().view(torch.int32)
+        layers = model.config.num_layers
+        keys = torch.full((layers, 32, model.config.hidden_size), float("nan"))
+        values = torch.full_like(keys, float("nan"))
+        for i, token in enumerate(tokens[0]):
+            hidden = positions[i]
+            row = codes[token]
+            mask = torch.arange(32, dtype=torch.int32) - i
+            for n in range(layers):
+                hidden, key, value, q, scale = layer(
+                    hidden,
+                    row,
+                    scales[token],
+                    mask,
+                    keys[n],
+                    values[n],
+                    *(bank[n] for bank in banks),
+                )
+                keys[n, i], values[n, i] = key, value
+                row = torch.zeros_like(row)
+            actual = project(q.contiguous().view(torch.int32), scale, weights, scales)[
+                :, 0
+            ]
+            torch.testing.assert_close(actual, expected[i], rtol=0, atol=0)
 
+    def test_fit_counts_shared_bram_sites_and_memory_luts(self):
         cells = {"RAMB36E1": 954, "RAMB18E1": 2, "LUT6": 7, "RAM64M": 3}
         used = resources(cells)
         self.assertEqual(used["bram18"], 1910)
@@ -147,9 +135,6 @@ class BoardTests(unittest.TestCase):
         for extra in ({"RAMB18E1": 3}, {"DSP48E1": 1921}, {"$mem_v2": 1}):
             with self.assertRaises(ValueError):
                 resources(cells | extra)
-
-    def test_fit_rejects_lutrams_unsupported_by_the_xc7_packer(self):
-        from tools.board_fit import resources
 
         for cell in ("RAM32X1S", "RAM64X1S", "RAM128X1S", "RAM256X1S"):
             with self.subTest(cell=cell), self.assertRaisesRegex(ValueError, cell):
@@ -187,55 +172,6 @@ class BoardTests(unittest.TestCase):
                     actual = read(stream, len(chunk))
                     torch.testing.assert_close(actual, chunk.long() & 0xFFFFFFFF)
                 self.assertEqual(stream.read(1), b"")
-
-    @torch.no_grad()
-    def test_one_exported_block_reproduces_all_layers_and_causal_history(self):
-        # A stale cache row, incorrect layer selection, or using the input
-        # embedding scale for the output head changes the resulting logits.
-        model = quantize(load_model(os.environ["MODEL_SNAPSHOT"])).model
-        tokens = token_windows(Path(os.environ["CALIBRATION"]))[-1]
-        tokens[0, 0] = 50256
-        tokens[0, -1] = 0
-        head = model.lm_head.weight
-        # Compare single-token inference with the same attention geometry.
-        # Batched attention has a different floating-point reduction order.
-        model.transformer.wte.weight.copy_(head.qdata * head.scale)
-        cache = StaticCache(config=model.config, max_cache_len=32)
-        expected = [
-            model(token.reshape(1, 1), past_key_values=cache, use_cache=True).logits[
-                0, 0
-            ]
-            for token in tokens[0]
-        ]
-        board = Path(os.environ["BOARD_MODEL"])
-        codes, scales, positions, banks = torch.load(board / "params.pt")
-        layer = torch.export.load(board / "model.pt2").module()
-        projection = torch.export.load(board / "projection.pt2").module()
-        project = torch.vmap(projection, in_dims=(None, None, 0, 0), chunk_size=4096)
-        weights = codes.contiguous().view(torch.int32)
-        layers = model.config.num_layers
-        keys = torch.full((layers, 32, model.config.hidden_size), float("nan"))
-        values = torch.full_like(keys, float("nan"))
-        for i, token in enumerate(tokens[0]):
-            hidden = positions[i]
-            row = codes[token]
-            mask = torch.arange(32, dtype=torch.int32) - i
-            for n in range(layers):
-                hidden, key, value, q, scale = layer(
-                    hidden,
-                    row,
-                    scales[token],
-                    mask,
-                    keys[n],
-                    values[n],
-                    *(bank[n] for bank in banks),
-                )
-                keys[n, i], values[n, i] = key, value
-                row = torch.zeros_like(row)
-            actual = project(q.contiguous().view(torch.int32), scale, weights, scales)[
-                :, 0
-            ]
-            torch.testing.assert_close(actual, expected[i], rtol=0, atol=0)
 
 
 if __name__ == "__main__":

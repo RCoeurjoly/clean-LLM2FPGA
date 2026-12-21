@@ -13,6 +13,10 @@ def case(name):
     return (Path(__file__).parent / "cases" / f"{name}.mlir").read_text()
 
 
+def float_bits(x):
+    return int.from_bytes(struct.pack("<f", x), "little")
+
+
 def float_pairs(values, operation, input_width=32, output_width=32):
     formats = {32: struct.Struct("<f"), 64: struct.Struct("<d")}
     source, target = formats[input_width], formats[output_width]
@@ -28,10 +32,14 @@ def float_pairs(values, operation, input_width=32, output_width=32):
 
 
 class ArithmeticTests(unittest.TestCase):
-    def run_tool(self, *command, source=None):
+    def run_tool(self, *command, source=None, error=None):
         result = subprocess.run(
             command, input=source, capture_output=True, text=True, timeout=60
         )
+        if error is not None:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+            return
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
@@ -88,7 +96,7 @@ class ArithmeticTests(unittest.TestCase):
                 for name, memory in json.loads(Path("memory.json").read_text()).items():
                     width = memory["format"]["width"]
                     for index, value in enumerate(memory["data"]):
-                        bits = int.from_bytes(struct.pack("<f", value), "little")
+                        bits = float_bits(value)
                         initialize.append(f"dut.{name}.mem[{index}]={width}'h{bits:x};")
             calls = []
             for value, expected in pairs:
@@ -98,7 +106,7 @@ class ArithmeticTests(unittest.TestCase):
                 values = value if isinstance(value, tuple) else (value,)
                 assign = "".join(
                     f"in{i}={width}'h{v:x};"
-                    for i, (v, width) in enumerate(zip(values, widths))
+                    for i, (v, width) in enumerate(zip(values, widths, strict=True))
                 )
                 calls.append(f"""{assign}go=1;cycles=0;
                   while(done!==1 && cycles<1000) begin @(negedge clk);cycles=cycles+1;end
@@ -124,28 +132,22 @@ class ArithmeticTests(unittest.TestCase):
         self.check(case("boolean-to-float"), [(0, 0), (1, 0x3F800000)] * 2, 1, 32)
 
     def test_model_minimum_and_maximum(self):
-        pairs = [
-            (0, 0x80000000),
-            (0x80000000, 0),
-            (0x3F800000, 0xBF800000),
-            (0xBF800000, 0x3F800000),
-            (0x7F800000, 0x3F800000),
-            (0x7FC00000, 0x3F800000),
-            (0x3F800000, 0x7FC00000),
+        neg_zero, nan, inf = 0x80000000, 0x7FC00000, 0x7F800000
+        one, neg_one = 0x3F800000, 0xBF800000
+        # Keep each input pair together with its bit-exact min and max.
+        cases = [
+            ((0, neg_zero), neg_zero, 0),
+            ((neg_zero, 0), neg_zero, 0),
+            ((one, neg_one), neg_one, one),
+            ((neg_one, one), neg_one, one),
+            ((inf, one), one, inf),
+            ((nan, one), nan, nan),
+            ((one, nan), nan, nan),
         ]
-        minimum = [
-            0x80000000,
-            0x80000000,
-            0xBF800000,
-            0xBF800000,
-            0x3F800000,
-            0x7FC00000,
-            0x7FC00000,
-        ]
-        maximum = [0, 0, 0x3F800000, 0x3F800000, 0x7F800000, 0x7FC00000, 0x7FC00000]
-        for name, expected in [("minimum", minimum), ("maximum", maximum)]:
+        for index, name in enumerate(("minimum", "maximum"), start=1):
             with self.subTest(name=name):
-                self.check(case(name), list(zip(pairs, expected)), (32, 32), 32)
+                pairs = [(row[0], row[index]) for row in cases]
+                self.check(case(name), pairs, (32, 32), 32)
 
     def test_model_float_format_conversions(self):
         values = [
@@ -166,31 +168,14 @@ class ArithmeticTests(unittest.TestCase):
                 pairs = float_pairs(values, float, src, dst)
                 self.check(case(f"{name}-float"), pairs, src, dst)
 
-    def test_model_resource_weight_reaches_rtl(self):
-        self.check(case("resource-weight"), [(0, 0x3F8CD1EC)], 1, 32)
-
-    def test_model_memory_copy_preserves_checkpoint_value(self):
-        self.check(case("resource-copy"), [(0, 0x3F8CD1EC)], 1, 32)
+    def test_checkpoint_value_reaches_rtl(self):
+        for name in ("resource-weight", "resource-copy"):
+            with self.subTest(name=name):
+                self.check(case(name), [(0, 0x3F8CD1EC)], 1, 32)
 
     def test_model_rounding_to_nearest_even(self):
-        values = [
-            0.0,
-            -0.0,
-            0.1,
-            -0.1,
-            0.5,
-            -0.5,
-            1.5,
-            -1.5,
-            2.5,
-            -2.5,
-            3.7,
-            -3.7,
-            1e20,
-            -1e20,
-            float("inf"),
-            -float("inf"),
-        ]
+        magnitudes = (0.0, 0.1, 0.5, 1.5, 2.5, 3.7, 1e20, math.inf)
+        values = [signed for x in magnitudes for signed in (x, -x)]
 
         def round_even(value):
             return math.copysign(round(value), value) if math.isfinite(value) else value
@@ -206,22 +191,8 @@ class ArithmeticTests(unittest.TestCase):
         self.check(case("reciprocal-sqrt"), pairs, 32, 32, ulps=2, synthesize=True)
 
     def test_model_exp_and_tanh(self):
-        values = [
-            -80.0,
-            -20.0,
-            -10.0,
-            -2.0,
-            -0.1,
-            -1e-8,
-            -0.0,
-            0.0,
-            1e-8,
-            0.1,
-            2.0,
-            10.0,
-            20.0,
-            80.0,
-        ]
+        positive = [0.0, 1e-8, 0.1, 2.0, 10.0, 20.0, 80.0]
+        values = [-x for x in reversed(positive)] + positive
         for name, function in [("exp", math.exp), ("tanh", math.tanh)]:
             pairs = float_pairs(values, function)
             if name == "exp":
@@ -231,41 +202,32 @@ class ArithmeticTests(unittest.TestCase):
 
     def test_polynomial_fma_is_fused(self):
         a, b, c = 1 + 2**-23, 1 - 2**-23, -1.0
-        bits = lambda x: int.from_bytes(struct.pack("<f", x), "little")
+        cases = [
+            ((a, b, c), -(2**-46)),
+            ((2.0, 3.0, -1.0), 5.0),
+            ((0.0, 2.0, -0.0), 0.0),
+        ]
         pairs = [
-            ((bits(a), bits(b), bits(c)), bits(-(2**-46))),
-            ((bits(2.0), bits(3.0), bits(-1.0)), bits(5.0)),
-            ((bits(0.0), bits(2.0), bits(-0.0)), bits(0.0)),
+            (tuple(map(float_bits, args)), float_bits(value)) for args, value in cases
         ]
         self.check(case("fma"), pairs, (32, 32, 32), 32)
 
-    def test_backend_rejects_directed_float_rounding(self):
-        source = case("truncate-float")
-        source = source.replace("%arg0 : f64 to f32", "%arg0 upward : f64 to f32")
-        result = subprocess.run(
-            [os.environ["CALYX_OPT"], "--lower-scf-to-calyx=top-level-function=main"],
-            input=source,
-            capture_output=True,
-            text=True,
-            timeout=30,
+    def test_backend_rejects_unsupported_rounding(self):
+        lower = "--lower-scf-to-calyx=top-level-function=main"
+        self.run_tool(
+            os.environ["CALYX_OPT"],
+            lower,
+            source=case("truncate-float").replace(
+                "%arg0 : f64 to f32", "%arg0 upward : f64 to f32"
+            ),
+            error="unsupported floating-point rounding mode",
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("unsupported floating-point rounding mode", result.stderr)
-
-    def test_unsupported_math_is_rejected_with_memory_export(self):
-        source = case("round64")
-        source = source.replace("math.roundeven", "math.round")
-        result = subprocess.run(
-            [
-                os.environ["CALYX_OPT"],
-                "--lower-scf-to-calyx=top-level-function=main write-json=memory",
-            ],
-            input=source,
-            capture_output=True,
-            text=True,
-            timeout=30,
+        self.run_tool(
+            os.environ["CALYX_OPT"],
+            lower + " write-json=memory",
+            source=case("round64").replace("math.roundeven", "math.round"),
+            error="Unhandled operation",
         )
-        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

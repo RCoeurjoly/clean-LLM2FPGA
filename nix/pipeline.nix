@@ -3,7 +3,7 @@
   inputs,
   tools,
   profile,
-  snapshot ? tools.model-snapshot,
+  snapshot,
 }:
 let
   inherit (pkgs) lib runCommand;
@@ -201,35 +201,29 @@ let
           ''
         );
   };
+  # Both the standalone report and its checks read the same Calyx layout.
+  memoryScripts = [
+    ../tools/bind_memories.py
+    ../tools/board_fit.py
+    ../tools/board_memory.py
+  ];
+  memory = runCommand "tinystories-board-memory.json" { PYTHONPATH = source memoryScripts; } ''
+    ${python}/bin/python -m tools.board_memory ${snapshot}/config.json \
+      ${stages.futil}/model.futil > "$out"
+  '';
 in
 {
-  inherit python;
-  pythonModel = source scripts;
   stages =
     stages
-    // lib.optionalAttrs board {
-      # An independent report remains available when the mapped design
-      # exceeds the target device. The bitstream uses the normal stages.
-      memory =
-        runCommand "tinystories-board-memory.json"
-          {
-            PYTHONPATH = source [
-              ../tools/bind_memories.py
-              ../tools/board_fit.py
-              ../tools/board_memory.py
-            ];
-          }
-          ''
-            ${python}/bin/python -m tools.board_memory ${snapshot}/config.json \
-              ${stages.futil}/model.futil > "$out"
-          '';
-    }
-    // lib.optionalAttrs (!board) (
-      import ./synthesis.nix {
-        inherit runCommand;
-        inherit (stages) rtl;
-        yosys = tools.graph-yosys;
-      }
+    // (
+      if board then
+        { inherit memory; }
+      else
+        import ./synthesis.nix {
+          inherit runCommand;
+          inherit (stages) rtl;
+          yosys = tools.graph-yosys;
+        }
     );
   checks = import ./checks.nix {
     inherit
@@ -238,13 +232,14 @@ in
       python
       source
       scripts
+      memoryScripts
       calibration
       torchao
       variant
       torchPath
       backend
       snapshot
+      stages
       ;
-    inherit (stages) quantized rtl;
   };
 }

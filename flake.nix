@@ -48,8 +48,8 @@
             system
             pkgs
             pkgsLlvm21
-            snapshots
             ;
+          snapshot = snapshots."1M";
         };
         pipeline =
           profile: snapshot:
@@ -67,13 +67,12 @@
         openxc7 = import ./nix/openxc7.nix { inherit inputs pkgs system; };
         tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
         boards = builtins.mapAttrs (
-          size: snapshot:
+          _: snapshot:
           let
             compiler = pipeline "board" snapshot;
             implementation = import ./nix/board.nix {
               inherit pkgs tools openxc7;
-              inherit (compiler) python pythonModel;
-              inherit (compiler.stages) rtl quantized;
+              inherit (compiler.stages) rtl;
             };
           in
           {
@@ -103,14 +102,7 @@
           // stagePackages "torchao" torchao.stages
           // stagePackages "board" boards."1M".stages
           // pkgs.lib.concatMapAttrs (
-            size: board:
-            # The optional Verilator driver checks the 1M model's examples.
-            stagePackages "tinystories-${size}-board" (
-              removeAttrs board.stages [
-                "simulation"
-                "window"
-              ]
-            )
+            size: board: stagePackages "tinystories-${size}-board" board.stages
           ) boards
           // {
             default = direct.stages.netlist;

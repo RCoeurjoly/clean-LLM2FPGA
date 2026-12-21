@@ -8,6 +8,12 @@ The implementation follow-up and verification results are recorded in [section 1
 
 ## 1. Baseline and maintenance ranking
 
+For a working tree with local builds, run `cloc --fmt=1 --vcs=git` to count
+tracked files or `cloc --fmt=1 --exclude-dir=build .` to include untracked
+sources outside the build directory. Add `--exclude-lang=Markdown` for
+code-only comparisons. A plain directory scan includes generated RTL,
+memory images and simulation logs even when Git ignores them.
+
 The audit reproduced `cloc --fmt=1 .` with cloc 2.08.
 
 | Rank | Language | Files | Blank | Comment | Code | Maintenance load | Reason |

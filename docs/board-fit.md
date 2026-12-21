@@ -155,16 +155,11 @@ cat result-board/{fit.json,verification.log}
 ```
 
 These commands run offline with respect to the FPGA. They never program a
-device. Nix may download dependencies on a fresh machine. The bitstream
-build runs independently of the two optional Verilator targets. Each
-simulated token requires a full vocabulary search and the full context
-can take several hours.
+device. Nix may download dependencies on a fresh machine.
 
 | Target | What it establishes |
 | --- | --- |
 | `board-rtl` | Calyx-generated kernel, external memory bindings and matching initialization images |
-| `board-simulation` | Optional four predictions through USER1 and checks of all scores |
-| `board-window` | Optional full context, overflow rejection, restart and a repeat of the first token |
 | `board-ram` | Yosys block and distributed RAM mapping checkpoint |
 | `board-netlist` | Xilinx cell mapping, structural checks and compressed JSON netlist |
 | `board-fit` | Pre-placement resource counts and limits |
@@ -244,23 +239,9 @@ number of distinct occupied tiles.
 
 The board unit tests compare the exported computation against an incremental
 PyTorch model using the same tied INT8 input embeddings and all 32 positions.
-The [Verilator driver](../tests/board.cpp) supplies the scan signals at the
-boundary of BSCANE2. It also checks invalid tokens, requests while busy and
-the host memory handoff. The simulation substitutes the generated clock and
-lock signal for the physical oscillator and MMCM.
-
-[The score checker](../tests/check_projection.py) recomputes every logit from
-the final decoder activation captured in RTL and verifies every FP32 bit and
-the winner. It separately compares the end-to-end predictions with PyTorch
-on identical token histories. The compiler's floating-point reductions can
-change the decoder activation, so those two comparisons answer different
-questions.
-
-In the four-token standalone kernel run, all 201,028 projection scores
-and four argmax results passed the bitwise check. The tied PyTorch model
-chose the same four tokens with a mean absolute logit difference of
-0.129311 and minimum logit cosine similarity of 0.999666. The separate
-USER1 test reached the first two predictions before it was stopped.
+The host tests replay the USER1 handshake and predicted token IDs recorded
+on the board, including delayed replies. They also check prompt handling,
+bounds, wrong device IDs and rejection of invalid responses.
 
 Reproduce the 1M calibration comparison with
 `nix build -L .#tinystories-1M-board-check --no-link` or read the cached

@@ -3,7 +3,7 @@
   system,
   pkgs,
   pkgsLlvm21,
-  snapshots,
+  snapshot,
 }:
 let
   synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
@@ -25,7 +25,6 @@ let
     circtSource = circt.src;
     inherit (circtPackages) mlir libllvm;
   };
-  snapshot = snapshots."1M";
 in
 {
   graph-torch-mlir = pkgsLlvm21.callPackage (recipes + /graph-torch-mlir.nix) {

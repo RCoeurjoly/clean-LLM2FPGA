@@ -3,7 +3,14 @@
 import io
 import unittest
 
-from tools.verify_frames import lanes, location, verify
+from tools.verify_frames import (
+    check_controls,
+    check_init,
+    check_mode,
+    location,
+    verify,
+    vocabulary_sites,
+)
 
 
 def frame(address, value, count=101):
@@ -15,31 +22,24 @@ def decoded(address, value, count=101):
 
 
 class FrameTests(unittest.TestCase):
-    def test_exact_vocabulary_lane_placement(self):
-        from tools.verify_frames import vocabulary_sites
-
-        # A placer is free to reorder the sites but not the address or lane.
-        sites = {f"model.mem_2.mem.0.{i}": f"RAMB36_X0Y{3 - i}" for i in range(4)}
-        actual = vocabulary_sites(sites, [1 | (2 << 9) | (3 << 18) | (4 << 27)])
+    def test_vocabulary_lanes_across_the_bank_boundary(self):
+        # Reverse the sites to distinguish placement from logical bank order.
+        sites = {f"model.mem_2.mem.0.{i}": f"RAMB36_X0Y{7 - i}" for i in range(8)}
+        words = [1 | (256 << 9) | (511 << 27), 2 << 18] + [0] * 4094 + [7]
+        banks = vocabulary_sites(sites, words)
         self.assertEqual(
-            [int(actual[f"RAMB36_X0Y{i}"][:9][::-1], 2) for i in range(4)],
-            [4, 3, 2, 1],
+            [banks[f"RAMB36_X0Y{i}"][:9] for i in (7, 6, 5, 4)],
+            ["100000000", "000000001", "000000000", "111111111"],
         )
+        self.assertEqual(banks["RAMB36_X0Y5"][9:18], "010000000")
+        self.assertEqual(banks["RAMB36_X0Y3"], "111".ljust(36864, "0"))
+        with self.assertRaises(ValueError):
+            vocabulary_sites(sites, words[:-1])
         sites.pop("model.mem_2.mem.0.2")
         with self.assertRaises(ValueError):
-            vocabulary_sites(sites, [0])
-
-    def test_require_the_whole_model_specific_vocabulary(self):
-        from tools.verify_frames import vocabulary_sites
-
-        sites = {f"model.mem_2.mem.0.{i}": f"RAMB36_X0Y{i}" for i in range(8)}
-        self.assertEqual(len(vocabulary_sites(sites, [0] * 4097)), 8)
-        with self.assertRaises(ValueError):
-            vocabulary_sites(sites, [0] * 4096)
+            vocabulary_sites(sites, words)
 
     def test_mode_bits_for_shared_vocabulary_and_cache(self):
-        from tools.verify_frames import check_mode
-
         def mode(read, write, features):
             params = {
                 "READ_WIDTH_A": f"{read:032b}",
@@ -74,8 +74,6 @@ class FrameTests(unittest.TestCase):
             mode(2, 2, cache | {"RAMB36.BRAM36_WRITE_WIDTH_A_1"})
 
     def test_simple_dual_port_mode_on_upper_half(self):
-        from tools.verify_frames import check_mode
-
         params = {
             "READ_WIDTH_A": "100100",
             "WRITE_WIDTH_A": "0",
@@ -100,8 +98,6 @@ class FrameTests(unittest.TestCase):
                 check_mode(params, "RAMB18_X0Y7", features - {field})
 
     def test_require_the_board_clock_dividers_and_user1(self):
-        from tools.verify_frames import check_controls
-
         chain = {"BSCAN.JTAG_CHAIN_1"}
         used = {"MMCME2_ADV.IN_USE", "MMCME2_ADV.DIVCLK_DIVCLK_NO_COUNT[0]"}
         for port, count in (("CLKFBOUT", 8), ("CLKOUT0", 40)):
@@ -123,8 +119,6 @@ class FrameTests(unittest.TestCase):
                 check_controls(jtag, clocks)
 
     def test_compare_netlist_initializers_at_the_placed_sites(self):
-        from tools.verify_frames import check_init
-
         # Two adjacent bytes with the high data bit of the high half set.
         bits = ("100000001" + "000000010").ljust(36864, "0")
 
@@ -155,13 +149,6 @@ class FrameTests(unittest.TestCase):
         self.assertEqual(location("BRAM_L.RAMB18_Y0.INITP_00[000]"), 8)
         self.assertEqual(location("BRAM_L.RAMB18_Y1.INITP_07[255]"), 36863)
         self.assertEqual(location("BRAM_R.RAMB18_Y0.INIT_01[000]"), 576)
-        words = [1 | (256 << 9) | (511 << 27), 2 << 18]
-        banks = list(lanes(words))
-        self.assertEqual(
-            [x[:9] for x in banks], ["100000000", "000000001", "000000000", "111111111"]
-        )
-        self.assertEqual(banks[2][9:18], "010000000")
-        self.assertEqual(len(banks[0]), 36864)
 
     def test_padding_is_allowed_and_order_is_irrelevant(self):
         actual = decoded(0, 0) + decoded(2, 1) + decoded(1, 2)
