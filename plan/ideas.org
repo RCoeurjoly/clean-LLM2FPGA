@@ -38,6 +38,8 @@ Text                         1        3        0       20
 SUM                         92      577      724     6059
 ---------------------------------------------------------
 
+cloc --fmt=1 --vcs=git --exclude-lang=Markdown
+
 I don´t care about markdown, i will delete later, but Rust, C++, Python, SV, should be very low and warrant review, for deletion, and also nix, etc.
 
 Every divergence from these notes, should be cause to stop and pivot, recalibrate.
