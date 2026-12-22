@@ -9,6 +9,8 @@ let
     name: commands:
     runCommand "tinystories-${name}" { } ''
       mkdir "$out"
+      # The full-sequence Calyx controllers contain deep priority muxes.
+      ulimit -s 262144
       ${yosys}/bin/yosys -Q -p "
         ${commands}
       "

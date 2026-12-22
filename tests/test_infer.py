@@ -2,13 +2,74 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 import unittest
 from unittest.mock import Mock, patch
 
 from tools.infer import generate, main, user1
+from tools.verify_board import main as verify_main
+from tools.verify_board import verify
 
 
 class InterfaceTests(unittest.TestCase):
+    def test_comparison_checks_every_step_on_fixed_inputs(self):
+        # A wrong first prediction must neither change the second input nor
+        # disappear behind a correct final prediction.
+        cases = {
+            "once": {
+                "input": [7454, 2402],
+                "tied": [2402, 257],
+                "torchao": [42, 257],
+                "fp32": [42, 257],
+            },
+            "edges": {"input": [50256], "tied": [0], "torchao": [3], "fp32": [1]},
+        }
+        replies = [0xA1000000, 0xA101002A, 0xA1020101, 0xA1020101, 0xA1010000]
+        scan = Mock(side_effect=[value for reply in replies for value in (0, reply)])
+        report = StringIO()
+        self.assertEqual(verify(scan, cases, report), (2, 3))
+        self.assertEqual(
+            [arg.args[0] for arg in scan.call_args_list if arg.args[0]],
+            [0x30000 | 7454, 0x10000 | 2402, 0x30000 | 50256],
+        )
+        self.assertIn("once\t1\t7454\t42\t2402\t42\t42\tFAIL", report.getvalue())
+        self.assertIn("edges\t1\t50256\t0\t0\t3\t1\tPASS", report.getvalue())
+
+    def test_comparison_rejects_empty_or_incomplete_vectors(self):
+        for invalid in [
+            {},
+            {"x": {"input": [1], "tied": [], "torchao": [2], "fp32": [2]}},
+        ]:
+            with self.assertRaises(ValueError):
+                verify(self.fail, invalid, StringIO())
+
+    @patch.dict("os.environ", BOARD_REFERENCE="reference.json")
+    @patch("tools.verify_board.Path.read_text")
+    @patch("tools.verify_board.socket.create_connection")
+    def test_comparison_exit_status_uses_only_the_tied_model(self, connect, read):
+        case = {"input": [0], "tied": [1], "torchao": [2], "fp32": [3]}
+        read.return_value = json.dumps(dict(once=case, edges=case, calibration=case))
+        conn = connect.return_value.__enter__.return_value
+        start = ["", "23751093", ""]
+        passed = ["0", "a1000000", "0", "a1010001"]
+        failed = ["0", "a1000000", "0", "a1010002"]
+        conn.recv.side_effect = [(s + "\x1a").encode() for s in start + 2 * passed]
+        output = StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            verify_main([])
+        self.assertIn("2/2 predictions match", output.getvalue())
+        conn.recv.side_effect = [
+            (s + "\x1a").encode() for s in start + 2 * passed + failed
+        ]
+        with (
+            redirect_stdout(output),
+            redirect_stderr(output),
+            self.assertRaises(SystemExit) as result,
+        ):
+            verify_main(["--all"])
+        self.assertEqual(result.exception.code, 1)
+        self.assertIn("2/3 predictions match", output.getvalue())
+
     @patch("tools.infer.time.sleep")
     @patch("tools.infer.socket.create_connection")
     def test_trace_reports_progress_separately_from_text(self, connect, _sleep):

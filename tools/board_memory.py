@@ -4,8 +4,14 @@ import json
 from pathlib import Path
 import sys
 
-from tools.bind_memories import memory_shapes
 from tools.board_fit import LIMITS
+
+
+def memory_shapes(interface):
+    return {
+        bank["name"]: (bank["data_width"], bank["total_size"], bank["idx_sizes"][0])
+        for bank in interface["memories"]
+    }
 
 
 def report(config, memories):
@@ -24,7 +30,7 @@ def report(config, memories):
         if memories[f"mem_{i}"][:2] != shape:
             raise ValueError(f"mem_{i} does not match checkpoint shape {shape}")
     bits = {name: w * size for name, (w, size, _) in memories.items()}
-    # This is the same external-memory ordering used by bind_board.
+    # External memory order follows the signature of the MLIR step function.
     allocation = {
         "host": bits["mem_0"] + bits["mem_1"],
         "vocabulary": bits["mem_2"],
@@ -47,6 +53,8 @@ def report(config, memories):
 
 
 if __name__ == "__main__":
-    config, program = map(Path, sys.argv[1:])
-    result = report(json.loads(config.read_text()), memory_shapes(program.read_text()))
+    config, interface = map(Path, sys.argv[1:])
+    result = report(
+        json.loads(config.read_text()), memory_shapes(json.loads(interface.read_text()))
+    )
     print(json.dumps(result, indent=2))

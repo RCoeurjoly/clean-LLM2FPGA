@@ -1,8 +1,9 @@
 """Compare the configuration payload decoded by bitread with fasm2frames."""
 
-from functools import cache
+from functools import cache, reduce
 import gzip
 import json
+from operator import and_, or_
 from pathlib import Path
 import re
 import struct
@@ -48,25 +49,41 @@ def verify(assembled, decoded):
     return count, len(seen)
 
 
-def lanes(words):
-    """Yosys implements each 4096 x 36 ROM bank as four 4096 x 9 slices."""
-    for i in range(0, len(words), 4096):
-        for shift in range(0, 36, 9):
-            bits = (f"{(w >> shift) & 511:09b}"[::-1] for w in words[i : i + 4096])
-            yield "".join(bits).ljust(36864, "0")
-
-
-def vocabulary_sites(sites, words):
-    """Associate each address bank and 9-bit lane with its physical tile."""
-    mapped = sum(name.startswith("model.mem_2.mem.") for name in sites)
-    if mapped != 4 * ((len(words) + 4095) // 4096):
-        raise ValueError("vocabulary image and mapped bank count disagree")
+def rom_sites(sites, name, words, width, drivers=()):
+    """Reconstruct each read-only BRAM from the logical Cider image."""
+    prefix = f"model.{name}.mem.0."
+    kind = sites.get(prefix + "0", "").split("_")[0]
+    if kind not in ("RAMB18", "RAMB36") or width not in (1, 9, 18, 36) or not words:
+        raise ValueError(f"invalid ROM geometry for {name}")
+    depth = int(kind[4:]) * 1024 // width
+    if width == 1:
+        depth = depth // 9 * 8
+    if name == "mem_2":
+        if (depth, width) != (4096, 9):
+            raise ValueError("expected four 9-bit lanes per vocabulary word")
+        packed = [f"{w:036b}"[::-1] for w in words]
+    else:
+        # Yosys removes columns that are constant across all addresses.
+        varying = reduce(or_, words) ^ reduce(and_, words)
+        for i, driver in enumerate(drivers):
+            if not (varying >> i & 1) and driver != str(words[0] >> i & 1):
+                raise ValueError(f"{name} constant bit {i} differs from the netlist")
+        columns = [i for i in range(varying.bit_length()) if varying >> i & 1]
+        packed = ["".join(str(w >> i & 1) for i in columns) for w in words]
+    # High address bits select pages. Slice each physical row into ports.
+    rows = ["".join(packed[i::depth]) for i in range(depth)]
     images = {}
-    for bank, bits in enumerate(lanes(words)):
-        site = sites.get(f"model.mem_2.mem.0.{bank}")
-        if not site or not site.startswith("RAMB36_") or site in images:
-            raise ValueError(f"invalid placement for vocabulary slice {bank}")
-        images[site] = bits
+    for offset in range(0, len(rows[0]), width):
+        site = sites.get(prefix + str(offset // width), "")
+        if not site.startswith(kind + "_") or site in images:
+            raise ValueError(f"invalid placement for {name} at bit {offset}")
+        data = "".join(row[offset : offset + width].ljust(width, "0") for row in rows)
+        # A one-bit port skips the parity bit after every eight data lanes.
+        if width == 1:
+            data = "".join(data[i : i + 8] + "0" for i in range(0, len(data), 8))
+        images[site] = data
+    if len(images) != sum(k.startswith(f"model.{name}.mem.") for k in sites):
+        raise ValueError(f"image and mapped bank count disagree for {name}")
     return images
 
 
@@ -143,15 +160,19 @@ def check_init(cell, site, bits):
     if not m or len(bits) != 36864 or cell["type"] != f"RAMB{m[1]}E1":
         raise ValueError(f"{cell['type']} cannot occupy {site}")
     data = "".join(bits[i : i + 8] for i in range(0, len(bits), 9))
-    for field, content in (("INIT", data), ("INITP", bits[8::9])):
-        if m[1] == "18":
-            content = content[int(m[2]) % 2 :: 2]
+    parity = bits[8::9]
+    if m[1] == "18":
+        half = int(m[2]) % 2
+        data, parity = data[half::2], parity[half::2]
+        bits = "".join(data[8 * i : 8 * i + 8] + p for i, p in enumerate(parity))
+    for field, content in (("INIT", data), ("INITP", parity)):
         for i in range(0, len(content), 256):
             param = f"{field}_{i // 256:02X}"
             # nextpnr uses zero for unspecified initialization bits.
             expected = cell["parameters"][param].replace("x", "0")[::-1]
             if content[i : i + 256] != expected:
                 raise ValueError(f"{site} {param} differs from the mapped netlist")
+    return bits
 
 
 def check_mode(params, site, features):
@@ -192,15 +213,22 @@ def check_mode(params, site, features):
             raise ValueError(f"{site} half {half} mode differs at {sorted(errors)}")
 
 
-def verify_board(db, decoded, image, netlist, placement):
+def verify_board(db, decoded, rtl, netlist, placement):
     """Read the configuration frames independently of the routed FASM."""
     sites = json.loads(placement.read_text())["brams"]
     with gzip.open(netlist) as stream:
-        cells = {
-            name: cell
-            for name, cell in json.load(stream)["modules"]["ypcb"]["cells"].items()
-            if cell["type"] in ("RAMB36E1", "RAMB18E1")
-        }
+        design = json.load(stream)["modules"]["ypcb"]
+    # A constant one is registered because model_memory clears reads on reset.
+    ones = {
+        cell["connections"]["Q"][0]
+        for cell in design["cells"].values()
+        if cell["type"] == "FDRE" and cell["connections"]["D"] == ["1"]
+    }
+    cells = {
+        name: cell
+        for name, cell in design["cells"].items()
+        if cell["type"] in ("RAMB36E1", "RAMB18E1")
+    }
     if (
         not cells
         or sites.keys() != cells.keys()
@@ -208,11 +236,32 @@ def verify_board(db, decoded, image, netlist, placement):
     ):
         raise ValueError("BRAM placement differs from the mapped netlist")
     placed = {site: cells[name] for name, site in sites.items()}
-    words = [int(line, 16) for line in image.read_text().splitlines()]
-    row_words, remainder = divmod(len(words), 50257)
-    if remainder or row_words < 8 or row_words % 4:
-        raise ValueError("truncated vocabulary")
-    expected = vocabulary_sites(sites, words)
+    ports = json.loads((rtl / "interface.json").read_text())["memories"]
+    shapes = {p["name"]: (p["total_size"], p["data_width"]) for p in ports}
+    expected = {}
+    total = 0
+    # The 1M compiler also emits a constant causal mask as a separate ROM.
+    mask = (83,) if shapes["mem_3"] == (32 * 64, 32) else ()
+    for i in (2, 3, *range(6, 25), *mask):
+        name = f"mem_{i}"
+        path = rtl / "images" / (name + ".hex")
+        words = [int(line, 16) for line in path.read_text().splitlines()]
+        size, bits = shapes[name]
+        if len(words) != size or any(w < 0 or w >= 1 << bits for w in words):
+            raise ValueError(f"invalid parameter image for {name}")
+        net = design["netnames"].get(f"model.kernel.{name}_read_data", {})
+        drivers = ["1" if b in ones else b for b in net.get("bits", [None] * bits)]
+        if len(drivers) != bits:
+            raise ValueError(f"mapped read width differs for {name}")
+        if i == 2:
+            row_words, remainder = divmod(len(words), 50257)
+            if remainder or row_words < 8 or row_words % 4:
+                raise ValueError("truncated vocabulary")
+        total += len(words)
+        width = int(cells[f"model.{name}.mem.0.0"]["parameters"]["READ_WIDTH_A"], 2)
+        for site, data in rom_sites(sites, name, words, width, drivers).items():
+            expected[site] = width, data
+    del design
     count = len(expected)
     grid = json.loads((db / "xc7k480t/tilegrid.json").read_text())
     maps = {kind: layout(db, kind.lower()) for kind in ("BRAM_L", "BRAM_R")}
@@ -247,19 +296,18 @@ def verify_board(db, decoded, image, netlist, placement):
         features = enabled(db, tile, frames)
         for site in mapped:
             cell = placed.pop(site)
-            check_init(cell, site, bits)
+            data = check_init(cell, site, bits)
             check_mode(cell["parameters"], site, features)
             if site in expected:
-                if int(
-                    cell["parameters"]["READ_WIDTH_A"], 2
-                ) != 9 or bits != expected.pop(site):
-                    raise ValueError(f"incorrect vocabulary lane at {site}")
+                width = int(cell["parameters"]["READ_WIDTH_A"], 2)
+                if (width, data) != expected.pop(site):
+                    raise ValueError(f"incorrect parameter image at {site}")
     if placed:
         raise ValueError(f"unknown BRAM sites {sorted(placed)}")
     print(f"Verified data, parity and modes for all {len(cells)} placed BRAM cells")
     if expected:
-        raise ValueError(f"{len(expected)} vocabulary slices missing")
-    print(f"Verified {len(words)} vocabulary words in {count} decoded RAMB36 images")
+        raise ValueError(f"{len(expected)} parameter slices missing")
+    print(f"Verified BRAM storage for {total} ROM words in {count} decoded images")
     check_controls(config, clocks)
     print("Verified USER1 and the MMCM ratio of 16 / 80 for 10 MHz from 50 MHz")
 

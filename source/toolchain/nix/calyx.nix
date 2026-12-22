@@ -10,6 +10,14 @@ rustPlatform.buildRustPackage {
   version = "0.7.1";
   src = calyxSrc;
   nativeBuildInputs = [ makeWrapper ];
+  cargoBuildFlags = [
+    "-p"
+    "calyx"
+    "-p"
+    "yxi"
+    "-p"
+    "cider-data-converter"
+  ];
   cargoLock = {
     lockFile = "${calyxSrc}/Cargo.lock";
     outputHashes = {

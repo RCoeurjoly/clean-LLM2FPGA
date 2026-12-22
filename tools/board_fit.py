@@ -88,7 +88,8 @@ def check_placement(placement, used):
 
 
 if __name__ == "__main__":
-    stat = json.loads(Path(sys.argv[1]).read_text())
+    part, stats, *route = sys.argv[1:]
+    stat = json.loads(Path(stats).read_text())
     design = stat["design"]
     cells = design["num_cells_by_type"]
     if (
@@ -100,14 +101,15 @@ if __name__ == "__main__":
     used = resources(cells)
     if not cells.get("BSCANE2") or not cells.get("MMCME2_ADV") or used["bram18"] < 1572:
         raise ValueError("missing board interface, clock or on-chip vocabulary")
-    report = {"part": "xc7k480tffg1156-1", "used": used, "available": LIMITS}
+    report = {"part": part, "used": used, "available": LIMITS}
     report["bram_cells"] = {
         name: cells.get(name, 0) for name in ("RAMB36E1", "RAMB18E1")
     }
-    if len(sys.argv) > 2:
-        with open(sys.argv[2]) as fasm:
+    if route:
+        fasm_file, placement = route
+        with open(fasm_file) as fasm:
             report["occupied_bram_tiles"] = check_bram_sites(fasm, used["bram18"])
         report["placed"] = check_placement(
-            json.loads(Path(sys.argv[3]).read_text()), used
+            json.loads(Path(placement).read_text()), used
         )
     print(json.dumps(report, indent=2))

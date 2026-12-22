@@ -3,9 +3,11 @@
   tools,
   openxc7,
   rtl,
+  validation ? null,
 }:
 let
-  part = "xc7k480tffg1156-1";
+  part = "xc7k480tffg1156-2";
+  checkFit = "${pkgs.python3}/bin/python ${../tools/board_fit.py} ${part}";
   nextpnr = openxc7.openxc7-nextpnr;
   chipdb = "${openxc7.openxc7-chipdb}/xc7k480tffg1156.bin";
   db = "${nextpnr}/share/nextpnr/external/prjxray-db/kintex7";
@@ -114,7 +116,7 @@ rec {
     cp ${../rtl/ypcb.xdc} "$out/ypcb.xdc"
   '';
   fit = pkgs.runCommand "tinystories-board-fit.json" { } ''
-    ${pkgs.python3}/bin/python ${../tools/board_fit.py} ${netlist}/stat.json > "$out"
+    ${checkFit} ${netlist}/stat.json > "$out"
     cat "$out"
   '';
   route = pkgs.runCommand "tinystories-board-route" { } ''
@@ -129,8 +131,7 @@ rec {
     test -s route.fasm
     mv placement.json "$out/"
     grep "Max frequency for clock .*accelerator_clk" "$out/nextpnr.log" | tail -1 | grep 'PASS at 10.00 MHz'
-    ${pkgs.python3}/bin/python ${../tools/board_fit.py} ${netlist}/stat.json \
-      route.fasm "$out/placement.json" > "$out/fit.json"
+    ${checkFit} ${netlist}/stat.json route.fasm "$out/placement.json" > "$out/fit.json"
     gzip -nc route.fasm > "$out/route.fasm.gz"
   '';
   bitstream =
@@ -141,6 +142,14 @@ rec {
       ''
         set -o pipefail
         mkdir "$out"
+        ${pkgs.lib.optionalString (validation != null) ''
+          # Require the numerical checks and the generated RTL interface proofs.
+          test -e ${validation.board}
+          test -e ${validation.exact}
+          test -e ${validation.calyx-arithmetic}
+          test -e ${validation.ports}
+          cp ${validation.reference} "$out/reference.json"
+        ''}
         cp ${route}/{fit.json,nextpnr.log,placement.json} "$out/"
         # Require a conflict-free router2 result and the final router1 check.
         # Only the clock report after routing is a post-route estimate.
@@ -156,9 +165,11 @@ rec {
           --frm_file model.frm --output_file "$out/tinystories.bit"
         bitread --part_file ${db}/${part}/part.yaml -o decoded "$out/tinystories.bit"
         ${pkgs.python3}/bin/python ${../tools/verify_frames.py} model.frm decoded \
-          ${db} ${rtl}/images/mem_2.hex ${netlist}/model.json.gz "$out/placement.json" \
+          ${db} ${rtl} ${netlist}/model.json.gz "$out/placement.json" \
           | tee "$out/verification.log"
         cd "$out"
-        sha256sum tinystories.bit | tee SHA256SUMS
+        sha256sum tinystories.bit ${
+          pkgs.lib.optionalString (validation != null) "reference.json"
+        } | tee SHA256SUMS
       '';
 }

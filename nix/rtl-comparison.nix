@@ -6,7 +6,7 @@
 pkgs.runCommand "tinystories-rtl-comparison"
   {
     nativeBuildInputs = [
-      pkgs.python3
+      pkgs.jq.bin
       pkgs.diffutils
     ];
   }
@@ -21,31 +21,21 @@ pkgs.runCommand "tinystories-rtl-comparison"
         "baseline/$file" "torchao/$file" > "$file.diff" || status=$?
       test "$status" -le 1
     done
-    python - <<'PY'
-    import hashlib
-    import json
-    import re
-    from collections import Counter
-    from pathlib import Path
-
-    summary = {}
-    for name in ('baseline', 'torchao'):
-        root = Path(name)
-        files = {}
-        for path in sorted(root.rglob('*')):
-            if path.is_file():
-                data = path.read_bytes()
-                files[str(path.relative_to(root))] = {
-                    'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
-                }
-        memories = [(int(width), int(size)) for width, size in
-                    re.findall(r'model_memory #\((\d+),(\d+),', (root / 'model.sv').read_text())]
-        summary[name] = {'path': str(root.resolve()), 'files': files,
-                         'rtl_bytes': sum(v['bytes'] for k, v in files.items() if k.endswith('.sv')),
-                         'image_bytes': sum(v['bytes'] for k, v in files.items() if k.endswith('.hex')),
-                         'memory_count': len(memories),
-                         'memory_bits': sum(width * size for width, size in memories),
-                         'memories_by_width': dict(sorted(Counter(width for width, _ in memories).items()))}
-    Path('summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-    PY
+    set -o pipefail
+    for name in baseline torchao; do
+      (
+        cd "$name"
+        stat -L --printf='%n\t%s\n' *.sv interface.json images/* > "$TMPDIR/sizes"
+        sha256sum *.sv interface.json images/* | cut -d' ' -f1 > "$TMPDIR/hashes"
+        paste "$TMPDIR"/{sizes,hashes} | jq -Rn --arg name "$name" --arg path "$(pwd -P)" --slurpfile yxi interface.json '
+          def bytes(ext): [to_entries[] | select(.key | endswith(ext)) | .value.bytes] | add;
+          [inputs | split("\t") | {key: .[0], value: {bytes: (.[1]|tonumber), sha256: .[2]}}]
+          | from_entries as $files | $yxi[0].memories |
+          {($name): {path: $path, files: $files,
+            rtl_bytes: ($files | bytes(".sv")), image_bytes: ($files | bytes(".hex")),
+            memory_count: length, memory_bits: (map(.data_width * .total_size) | add),
+            memories_by_width: (group_by(.data_width) | map({key: (.[0].data_width | tostring), value: length}) | from_entries)}}
+        '
+      )
+    done | jq -s add > summary.json
   ''

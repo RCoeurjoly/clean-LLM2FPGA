@@ -19,6 +19,7 @@ runCommand "calyx-float-primitives"
     cp ${../source/toolchain/rtl/primitives/float_div_sqrt.sv} "$float/divSqrtFN.sv"
     cp ${../source/toolchain/rtl/primitives/float_cast.sv} "$float/float_cast.sv"
     cp ${../source/toolchain/rtl/primitives/float_fma.sv} "$float/float_fma.sv"
+    sed "s|@FLOAT@|$float|g" ${../source/toolchain/rtl/primitives/float.mlir} > "$float/declarations.mlir"
     # Normalize HardFloat's CRLF before applying the LF patch.
     sed -i 's/\r$//' "$float/HardFloat-1/source/divSqrtRecFN_small.v"
     patch -d "$out/share/calyx" -p1 < ${../source/toolchain/nix/patches/calyx-float-division-handshake.patch}

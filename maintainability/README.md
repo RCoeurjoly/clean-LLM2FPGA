@@ -1,5 +1,10 @@
 # Maintainability audit
 
+For the current 1M design, start with the [compiler changes and remaining
+exceptions](#1m-numerical-correctness-and-compiler-simplification), the
+[cloc comparison](#measuring-the-review-size) and the [board correctness
+contract](../docs/board-fit.md#1m-correctness-contract).
+
 Audit conducted on 2026-12-21 against repository baseline [`3e3b2edd`](https://github.com/RCoeurjoly/clean-LLM2FPGA/commit/3e3b2eddb593cccf7f7c9a93a0e363c168268791), before adding this document.
 
 The goal is to reduce locally maintained code by using upstream projects, packages, passes and compiler primitives wherever they satisfy the requirements of the TinyStories PyTorch-to-Xilinx-netlist pipeline. The priority is to reduce the number of downstream compiler modifications while preserving numerical correctness, synthesis behavior and the ability to compile the full model.
@@ -51,7 +56,7 @@ The audit inspected upstream source at the revisions listed in section 10. An ab
 
 ### 2.1. Calyx (26 patches, 848 LOC)
 
-The pinned Calyx source is from May 2025. The patches modify its parser, compiler passes, intermediate representation, primitives and Verilog backend. Most of the scalability changes remain local at the inspected upstream revision. The two principal build entry points are [`graph-calyx-backend.nix`](../source/toolchain/nix/graph-calyx-backend.nix) and [`core-rtl.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/nix/direct/core-rtl.nix).
+The pinned Calyx source is from May 2025. The patches modify its parser, compiler passes, intermediate representation, primitives and Verilog backend. Most of the scalability changes remain local at the inspected upstream revision. The two principal build entry points are [`graph-calyx-backend.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-calyx-backend.nix) and [`core-rtl.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/nix/direct/core-rtl.nix).
 
 | Patch file | LOC | Purpose and maintenance assessment |
 |---|---:|---|
@@ -192,11 +197,11 @@ Upstream references — [Torch-MLIR CMake configuration](https://github.com/llvm
 
 | File | Code LOC | Maintenance load and purpose |
 |---|---:|---|
-| [`PackedConflictGraph.rs`](../source/toolchain/compiler/native/calyx/PackedConflictGraph.rs) | 84 | High. Packed triangular conflict matrix with traversal compatible with Calyx's petgraph-based coloring code. |
-| [`LiveControlSet.rs`](../source/toolchain/compiler/native/calyx/LiveControlSet.rs) | 41 | High. Sorted disjoint ranges compress live control identifiers and implement exact intersection. |
+| [`PackedConflictGraph.rs`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/compiler/native/calyx/PackedConflictGraph.rs) | 84 | High. Packed triangular conflict matrix with traversal compatible with Calyx's petgraph-based coloring code. |
+| [`LiveControlSet.rs`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/compiler/native/calyx/LiveControlSet.rs) | 41 | High. Sorted disjoint ranges compress live control identifiers and implement exact intersection. |
 | [`CompilerMemory.rs`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/compiler/native/calyx/CompilerMemory.rs) | 54 | Medium. GNU/Linux allocator statistics and reclamation through direct glibc calls. |
-| [`PackedConflictGraphTests.rs`](../source/toolchain/compiler/native/calyx/PackedConflictGraphTests.rs) | 74 | Low. Regression coverage for the custom graph representation. |
-| [`LiveControlSetTests.rs`](../source/toolchain/compiler/native/calyx/LiveControlSetTests.rs) | 37 | Low. Regression coverage for insertion and intersection of control ranges. |
+| [`PackedConflictGraphTests.rs`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/compiler/native/calyx/PackedConflictGraphTests.rs) | 74 | Low. Regression coverage for the custom graph representation. |
+| [`LiveControlSetTests.rs`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/compiler/native/calyx/LiveControlSetTests.rs) | 37 | Low. Regression coverage for insertion and intersection of control ranges. |
 | **Total** | **290** | |
 
 The 179 production Rust LOC are copied into Calyx at build time. Their correctness and maintained compatibility depend on internal compiler behavior. Upstreaming the two data-structure improvements would also remove their integration patches. Evaluate whether external profiling and ordinary upstream compiler logging can replace `CompilerMemory.rs` and associated diagnostic instrumentation. Explicit allocator reclamation needs a separate peak RSS comparison.
@@ -210,7 +215,7 @@ Keep the 111 LOC of regression tests while these algorithms remain in use. They 
 | [`PrepareArithmetic.cpp`](../source/toolchain/compiler/passes/calyx/PrepareArithmetic.cpp) | 148 | High. Arithmetic and memory legalization rules with exact numerical and hardware behavior requirements. |
 | [`PrepareMath.cpp`](../source/toolchain/compiler/passes/calyx/PrepareMath.cpp) | 38 | Medium. Selects upstream polynomial approximation and expansion patterns, with a custom floor rewrite. |
 | [`Driver.cpp`](../source/toolchain/compiler/passes/calyx/Driver.cpp) | 33 | Low individually. Registers local and patched passes in a custom `mlir-opt`-style executable. |
-| [`Translate.cpp`](../source/toolchain/compiler/passes/calyx/Translate.cpp) | 8 | Low individually. Registers the patched Calyx exporter. |
+| [`Translate.cpp`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/compiler/passes/calyx/Translate.cpp) | 8 | Low individually. Registers the patched Calyx exporter. |
 | **Total** | **227** | |
 
 ### Opportunities to reuse upstream MLIR passes
@@ -244,7 +249,7 @@ The custom packaging introduces considerable upgrade friction. The build has sep
 
 | Custom packaging file | Code LOC | Opportunity |
 |---|---:|---|
-| [`graph-calyx-backend.nix`](../source/toolchain/nix/graph-calyx-backend.nix) | 83 | Retire compiler patches and copied Rust modules as upstream accepts them. |
+| [`graph-calyx-backend.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-calyx-backend.nix) | 83 | Retire compiler patches and copied Rust modules as upstream accepts them. |
 | [`calyx.nix`](../source/toolchain/nix/calyx.nix) | 74 | Reduce Cargo configuration workarounds and investigate reusable upstream packaging. |
 | [`selected-toolchain.nix`](../nix/selected-toolchain.nix) | 56 | Consolidate package selection and SDK wiring where upstream packages support it. |
 | [`graph-torch-mlir.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-torch-mlir.nix) | 45 | Investigate reusable upstream Torch-MLIR builds and simplify SDK configuration. |
@@ -298,8 +303,8 @@ The model-memory implementation is small application-specific RTL. Calyx's exist
 | [`model/import_torch.py`](../model/import_torch.py) | 40 | Compatibility workarounds for quantization decompositions and buffer freezing. |
 | [`model/quantize.py`](../model/quantize.py) | 37 | Model loading, token calibration and XNNPACK PT2E quantization using upstream APIs. |
 | [`model/quantize_torchao.py`](../model/quantize_torchao.py) | 34 | TorchAO version-2 INT8 configuration and export compatibility, including integer matrix multiplication decomposition. |
-| [`tools/bind_memories.py`](../tools/bind_memories.py) | 56 | Model-specific external-memory binding, initialization image generation and runtime token/logit interface. Depends on fixed memory dimensions and Calyx text output. |
-| [`tools/count_lines.py`](../tools/count_lines.py) | 76 | Optional measurement utility. Evaluate retiring it if `cloc` and `git diff --stat` satisfy the measurement requirements. |
+| [`tools/bind_memories.py`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/tools/bind_memories.py) | 56 | Model-specific external-memory binding, initialization image generation and runtime token/logit interface. Depends on fixed memory dimensions and Calyx text output. |
+| [`tools/count_lines.py`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/tools/count_lines.py) | 76 | Optional measurement utility at the audited revision. |
 | [`tests/test_calyx_arithmetic.py`](../tests/test_calyx_arithmetic.py) | 162 | Numerical and hardware arithmetic regression coverage. |
 | [`tests/test_qparams.py`](../tests/test_qparams.py) | 89 | Equivalence of quantization parameter computations and lowerings. |
 | [`tests/test_quantize_torchao.py`](../tests/test_quantize_torchao.py) | 81 | TorchAO quantization and export fidelity. |
@@ -425,3 +430,127 @@ The final `nix flake check --offline --no-write-lock-file` completed successfull
 - The [official Torch-MLIR wheel release](https://github.com/llvm/torch-mlir-release/releases/download/dev-wheels/torch_mlir-20260401.769-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl) provides the Python bindings, execution engine and optimizer. The pinned wheel's SHA-256 is `90727daab3268a4dd5acae3a22323d74a045da69c33d8495bc1bff8bc34efede`. Nix's standard Python wheel builder and automatic ELF patching package it. This removes the custom LLVM/MLIR and nanobind builds, plus the two Torch-MLIR build patches. The remaining `mlir-opt` invocations use CIRCT's March SDK. The `graph-torch-mlir-sdk` flake output resolves to that SDK.
 - Both complete model variants produce byte-identical loop IR and arithmetic IR with the new wheel and SDK. Their Calyx and Futil files match after normalizing primitive paths. Both qparams tests and all eleven arithmetic tests pass.
 - The buffer-freezing workaround remains applicable to the April wheel. Upstream [PR #4658](https://github.com/llvm/torch-mlir/pull/4658) corrected the frozen-buffer import on August 3, 2026. A later compatible wheel could retire that Python workaround.
+
+### 1M numerical correctness and compiler simplification
+
+The [board report](../docs/board-fit.md) describes the quantization contract,
+observed numerical errors and coverage. The reference is computed before
+export. It is independent of the MLIR implementation.
+
+- Use the pinned Calyx compiler, YXI and Cider from one upstream checkout.
+  The four local Rust files and the Calyx and VAST compiler patches are gone.
+  MLIR's `arith-unsigned-when-equivalent` makes nonnegative index division
+  eligible for Calyx's standard unsigned divider sharing. Full-sequence
+  profiles use Calyx's `@new_fsm` on repeated loops.
+- [The 1M port check](../nix/checks.nix) also runs Calyx with its native
+  verification enabled. Yosys SAT proved all 228 assignment checks.
+  The state register alone has a check with 1,196 guards. Slang expands
+  this into a tree of wide adders. Yosys `submod` isolates the logic and
+  `wreduce` narrows the counts. The proof then fits within 2 GiB and
+  detects a deliberately duplicated guard. This avoids patching Calyx's
+  verification backend.
+- [CIRCT's parameterized primitive declarations](../source/toolchain/rtl/primitives/float.mlir)
+  replace four fixed-width Verilog wrappers and the patch that combined
+  multiple external declarations per file. Yosys proved equivalence for
+  both FMA widths and both conversion directions, including `done`.
+- Removing the CIRCT indexes for comb inlining, group elimination and memory
+  ports preserved the Calyx IR, memory JSON and Futil byte for byte on all
+  three 1M profiles. The three comparisons took 27 min 33 s on a loaded
+  workstation. The full-sequence profiles compile more slowly.
+- The pinned CIRCT library builds unmodified with 1,164 passing tests,
+  six expected failures and 39 unsupported tests. The driver links its
+  Calyx transforms directly. Loading the CF dialect through the MLIR
+  registry lets SCF conversion create `cf.br` even if the input has no
+  CF operations. This removes a patch to the pass registration.
+  In a separate comparison, removing both Calyx verification patches
+  from the linked library preserved the IR, memory JSON and Futil byte
+  for byte on the 1M board, TorchAO and direct inputs. That experiment
+  kept the earlier exporter fixed. The production commands use normal
+  MLIR verification.
+- Use upstream `circt-translate --export-calyx`. When lowering SCF,
+  [preserve floating-point literals as HW constants](../source/toolchain/nix/patches/calyx-exact-float-constants.patch).
+  Comparing the previous and current Futil after substituting integer
+  literals for the old constant cells verified all 171 uses of 30 literals
+  in 1M. Both versions use the same memory images. This removes the
+  modified exporter, its executable and a separate C++ constant folder.
+- Torch-MLIR's `refback-munge-memref-copy` now runs on the bufferized Linalg
+  module. MLIR lowers its identity maps with `convert-linalg-to-loops`.
+  This removed the C++ copy expansion and the separate TorchAO reshape
+  cleanup. The 26 copies in the board decoder, 501 in the direct model
+  and 244 in the full TorchAO model produced the same normalized arithmetic
+  as the earlier `linalg.copy` implementation. The pass needs Linalg loaded.
+  Running it later, after lowering all Linalg ops, crashed the pinned tool
+  on a single `memref.copy`.
+- Upstream MLIR's `flatten-memref` computes row-major addresses but retains
+  ranked parameters and `memref.reinterpret_cast`. CIRCT rejects those
+  casts. Its own unpatched flattener computes offset 59 for element
+  `[1,2,3]` of a `[2,3,4]` buffer. The remaining
+  [row-major correction](../source/toolchain/nix/patches/graph-memref-row-major-flatten.patch)
+  yields 23. The 1M numerical check includes the resulting addresses.
+- The [MLIR implementation](../source/board) makes the numerical choices and
+  schedule visible for review. The highest-risk code is the reduction order,
+  SLEEF arithmetic and packing of layer parameters. The exact test runs the
+  actual flat memory accesses passed to Calyx. The 1M board also uses
+  `math-expand-ops=ops=fpowi` and bypasses the custom polynomial pass.
+
+#### Why some changes to the compiler remain
+
+| Experiment on the pinned tools | Result |
+| --- | --- |
+| Run CIRCT's SCF-to-Calyx directly on the FMA, FP32 extension and FP64 truncation fixtures | CIRCT cannot lower these operations. The driver uses parameterized HardFloat primitives and rejects unsupported rounding modes. |
+| Pass floating-point literals directly to the stock Calyx emitter | The decimal output rounded the GELU coefficient to `0.797885`. YXI rejected the emitted `-inf` literal. Passing HW constants instead preserves the bits. |
+| Lower scalar FP32 and FP64 `math.absf`, `math.copysign`, `arith.negf` and `math.roundeven` directly | CIRCT emitted an invalid cross-region assignment for absolute value and rejected the remaining operations. |
+| Run MLIR `arith-expand` on minimum and maximum before the signed-zero handling | Icarus returned positive zero for `min(-0, +0)` and negative zero for `max(+0, -0)`. |
+| Use MLIR `math-expand-ops` for ties-to-even rounding | FP32 passed the sample. FP64 still contained `math.round`, which the Calyx lowering rejects. |
+| Remove the zero driving `write_data` on reads | Calyx rejected all 181 affected board reads under the sequential memory's `@write_together` contract. |
+| Restore unconditional integer/float result register writes | For `exp(-0.5)`, Icarus returned `0x3f9b4598` instead of `0x3f1b4598`. Waiting for `done` fixed this and the tanh regression. |
+| Use the unmodified HardFloat 1 divider | Icarus rejected a duplicate `sqrtOpOut` declaration. After Yosys lowering, reciprocal square root of zero gave unknown bits instead of positive infinity. |
+
+#### Measuring the review size
+
+The [project's command](../plan/ideas.org) with cloc 2.08 counted **4,377**
+lines on December 22, including 34 in the plan and 20 in the SLEEF license.
+The same options counted 4,953 at `f47e80ab` before the plan notes and
+4,986 at `c78cd5ce` with the original notes. Both revisions had the same
+compiler and tests. The old Python counter also measured line widths and raw
+text. No build or test used its JSON.
+
+```sh
+nix develop
+cloc --fmt=1 --vcs=git --exclude-lang=Markdown
+cloc --fmt=1 --git f47e80ab --exclude-lang=Markdown
+```
+
+The default count misses **615 lines of MLIR** and ten of XDC. For the
+review below, exclude prose and use the C++ and Tcl/Tk comment rules to
+count those files. The C++ row in this command includes MLIR. Use
+`--by-file` for the individual sources.
+
+```sh
+cloc --fmt=1 --exclude-dir=plan,docs,maintainability --exclude-lang=Markdown,Text \
+  --force-lang=C++,mlir --force-lang=Tcl/Tk,xdc --git f47e80ab
+cloc --fmt=1 --exclude-dir=plan,docs,maintainability --exclude-lang=Markdown,Text \
+  --force-lang=C++,mlir --force-lang=Tcl/Tk,xdc --vcs=git
+git diff --stat f47e80ab
+```
+
+The comparison uses the tree before the 1M work. To separate C++ and
+MLIR, repeat without the two `--force-lang` arguments, then with
+`--include-ext=mlir --force-lang=C++,mlir`. Add `tests` to
+`--exclude-dir` to reproduce the last row. The total includes tests and
+all six patches. The patch row uses cloc's diff rules.
+
+| Code lines | `f47e80ab` | With the 1M changes | Change |
+| --- | ---: | ---: | ---: |
+| Python in model and tools | 1,092 | 819 | −273 |
+| Python in tests | 855 | 1,208 | +353 |
+| Nix | 1,328 | 1,503 | +175 |
+| MLIR, including test inputs | 88 | 615 | +527 |
+| SystemVerilog | 380 | 389 | +9 |
+| C++ | 259 | 217 | −42 |
+| Rust | 302 | 0 | −302 |
+| Patches | 684 | 146 | −538 |
+| CMake | 53 | 41 | −12 |
+| XDC | 10 | 10 | 0 |
+| **Total** | **5,051** | **4,948** | **−103** |
+| **Outside `tests/`** | **4,096** | **3,625** | **−471** |

@@ -23,6 +23,11 @@ int main(int argc, char **argv) {
                   mlir::func::FuncDialect, mlir::memref::MemRefDialect,
                   mlir::scf::SCFDialect, mlir::math::MathDialect,
                   mlir::cf::ControlFlowDialect>();
+  // SCF-to-Calyx can create cf.br even when no input op uses CF.
+  registry.addExtension(
+      +[](mlir::MLIRContext *ctx, circt::calyx::CalyxDialect *) {
+        ctx->loadDialect<mlir::cf::ControlFlowDialect>();
+      });
   mlir::registerPass([] { return circt::createSCFToCalyxPass(); });
   mlir::registerSymbolDCEPass();
   mlir::registerCanonicalizerPass();

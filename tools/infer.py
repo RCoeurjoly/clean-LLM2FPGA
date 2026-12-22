@@ -9,8 +9,8 @@ import time
 from tokenizers import Tokenizer
 
 
-def generate(scan, prompt, steps, *, trace=None):
-    """Send successive prompt IDs and then feed the greedy result back."""
+def predictions(scan, prompt, steps):
+    """Yield every input, prediction and elapsed time, including prefill."""
     count = len(prompt) + steps - 1
     if not prompt or steps < 1 or count > 32 or any(not 0 <= t < 50257 for t in prompt):
         raise ValueError("use valid GPT-2 IDs and 1 to 32 total input positions")
@@ -25,10 +25,11 @@ def generate(scan, prompt, steps, *, trace=None):
     scan(0)
     if status() & (1 << 23):
         raise RuntimeError("accelerator is busy")
-    result = list(prompt)
+    token = prompt[0]
     for position in range(count):
+        request = prompt[position] if position < len(prompt) else token
         started = time.monotonic()
-        scan((0x10000 if position else 0x30000) | result[position])
+        scan((0x10000 if position else 0x30000) | request)
         deadline = started + 60
         while (value := status()) & (1 << 23):
             if time.monotonic() >= deadline:
@@ -39,10 +40,19 @@ def generate(scan, prompt, steps, *, trace=None):
             raise RuntimeError(
                 f"invalid prediction at position {position}, status {value:#010x}"
             )
+        yield request, token, time.monotonic() - started
+
+
+def generate(scan, prompt, steps, *, trace=None):
+    """Send successive prompt IDs and then feed the greedy result back."""
+    count = len(prompt) + steps - 1
+    result = list(prompt)
+    for position, (request, token, elapsed) in enumerate(
+        predictions(scan, prompt, steps)
+    ):
         if trace is not None:
-            elapsed = time.monotonic() - started
             print(
-                f"{position + 1}/{count}  {result[position]} -> {token}  {elapsed:.3f} s",
+                f"{position + 1}/{count}  {request} -> {token}  {elapsed:.3f} s",
                 file=trace,
                 flush=True,
             )

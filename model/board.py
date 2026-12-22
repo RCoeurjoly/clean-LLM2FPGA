@@ -1,5 +1,6 @@
 """Export one reusable, incremental TinyStories decoder block."""
 
+import json
 from pathlib import Path
 import sys
 
@@ -11,6 +12,35 @@ from model.quantize import load_model
 from model.quantize_torchao import export_model, quantize
 
 CONTEXT = 32
+
+
+@torch.no_grad()
+def load_board_model(snapshot):
+    """Quantize the linears and tie the input embedding to the INT8 head."""
+    model = quantize(load_model(snapshot)).model
+    head = model.lm_head.weight
+    model.transformer.wte.weight.copy_(head.qdata * head.scale)
+    return model
+
+
+def export_weights(path, head, positions, banks):
+    """Export the PyTorch tensors in board port order for Calyx's data converter."""
+    # Four INT8 codes per word. Store a nibble of the corresponding scale
+    # in the high bits of each of the last eight 36-bit words of a row.
+    words = head.qdata.contiguous().view(torch.int32).long() & 0xFFFFFFFF
+    bits = head.scale.contiguous().view(torch.int32)
+    words[:, -8:] |= ((bits >> torch.arange(28, -1, -4)) & 15) << 32
+    # The first two ports are the host interface. Ports 4 and 5 are caches.
+    with path.open("w") as stream:
+        json.dump(
+            {
+                f"mem_{i}": tensor.flatten().tolist()
+                for i, tensor in [(2, words), (3, positions), *enumerate(banks, 6)]
+            },
+            stream,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
 
 
 class Projection(torch.nn.Module):
@@ -114,7 +144,7 @@ if __name__ == "__main__":
     snapshot, output = map(Path, sys.argv[1:])
     torch.set_num_threads(1)
     with torch.no_grad():
-        model = quantize(load_model(snapshot)).model
+        model = load_board_model(snapshot)
         head = model.lm_head.weight
         words = model.config.hidden_size // 4
         positions = model.transformer.wpe.weight[:CONTEXT].clone()
@@ -129,3 +159,4 @@ if __name__ == "__main__":
         )
         torch.export.save(projection, output / "projection.pt2")
         torch.save((head.qdata, head.scale, positions, banks), output / "params.pt")
+        export_weights(output / "weights.json", head, positions, banks)

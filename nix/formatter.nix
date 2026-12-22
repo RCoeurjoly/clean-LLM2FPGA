@@ -1,4 +1,4 @@
-{ pkgs, rustfmt }:
+{ pkgs }:
 let
   # Recompute unified diff headers without formatting the source inside hunks.
   formatDiff = pkgs.writeShellApplication {
@@ -44,11 +44,6 @@ pkgs.nixfmt-tree.override {
         "--no-cache"
       ];
       includes = [ "*.py" ];
-    };
-    rustfmt = {
-      command = pkgs.lib.getExe rustfmt;
-      options = [ "--edition=2024" ];
-      includes = [ "*.rs" ];
     };
     clang-format = {
       command = pkgs.lib.getExe' pkgs.clang-tools "clang-format";

@@ -1,10 +1,9 @@
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-
-from tools.bind_memories import image_bits
 
 
 class ModelMemoryTests(unittest.TestCase):
@@ -13,13 +12,35 @@ class ModelMemoryTests(unittest.TestCase):
             (32, "ieee754_float", 1.100156307220459, 0x3F8CD1EC),
             (64, "ieee754_float", 1.0000000000000002, 0x3FF0000000000001),
             (8, "bitnum", -7, 0xF9),
+            (36, "bitnum", 0xF80FF007F, 0xF80FF007F),
         ]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for width, kind, value, expected in cases:
                 with self.subTest(width=width, kind=kind):
-                    bits = image_bits(value, {"width": width, "numeric_type": kind})
-                    (root / "image.hex").write_text(f"{bits:x}\n0\n")
+                    memory = {
+                        "format": {
+                            "width": width,
+                            "numeric_type": kind,
+                            "is_signed": width != 36,
+                        },
+                        "data": [value, 0],
+                    }
+                    subprocess.run(
+                        [
+                            os.environ["CIDER_DATA"],
+                            "--to",
+                            "dat",
+                            "-e",
+                            "hex",
+                            "-o",
+                            directory,
+                        ],
+                        input=json.dumps({"image": memory}),
+                        check=True,
+                        text=True,
+                        timeout=30,
+                    )
                     script = (
                         f'read_verilog -sv "{os.environ["MODEL_MEMORY"]}"; '
                         f"chparam -set WIDTH {width} -set SIZE 2 -set ADDR 1 "

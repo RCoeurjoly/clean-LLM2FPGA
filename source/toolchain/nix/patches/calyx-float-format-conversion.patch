@@ -1,23 +1,6 @@
 --- a/SCFToCalyx.cpp
 +++ b/SCFToCalyx.cpp
-@@ -30,6 +30,7 @@
- #include "mlir/Support/LogicalResult.h"
- #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
- #include "llvm/ADT/TypeSwitch.h"
-+#include "llvm/Support/CommandLine.h"
- #include "llvm/Support/LogicalResult.h"
- #include "llvm/Support/raw_os_ostream.h"
- #include "llvm/Support/raw_ostream.h"
-@@ -51,6 +52,8 @@
- using namespace mlir::arith;
- using namespace mlir::cf;
- using namespace mlir::func;
-+static llvm::cl::opt<std::string> floatCastSource(
-+    "calyx-float-cast-source", llvm::cl::init("float_cast.sv"));
- namespace circt {
- class ComponentLoweringStateInterface;
- namespace scftocalyx {
-@@ -354,7 +357,7 @@
+@@ -354,7 +354,7 @@
                               MulIOp, DivUIOp, DivSIOp, RemUIOp, RemSIOp,
                               /// floating point
                               AddFOp, SubFOp, MulFOp, CmpFOp, FPToSIOp, SIToFPOp,
@@ -26,7 +9,7 @@
                               /// others
                               SelectOp, IndexCastOp, BitcastOp, CallOp>(
                    [&](auto op) { return buildOp(rewriter, op).succeeded(); })
-@@ -370,6 +373,8 @@
+@@ -370,6 +370,8 @@
        return opBuiltSuccessfully ? WalkResult::advance()
                                   : WalkResult::interrupt();
      });
@@ -35,7 +18,7 @@
 
      if (!writeJson.empty()) {
        auto &extMemData = getState<ComponentLoweringState>().getExtMemData();
-@@ -419,6 +424,15 @@
+@@ -419,6 +421,15 @@
    LogicalResult buildOp(PatternRewriter &rewriter, SubFOp op) const;
    LogicalResult buildOp(PatternRewriter &rewriter, MulFOp op) const;
    LogicalResult buildOp(PatternRewriter &rewriter, CmpFOp op) const;
@@ -51,7 +34,7 @@
    LogicalResult buildOp(PatternRewriter &rewriter, FPToSIOp op) const;
    LogicalResult buildOp(PatternRewriter &rewriter, SIToFPOp op) const;
    LogicalResult buildOp(PatternRewriter &rewriter, DivFOp op) const;
-@@ -620,11 +634,12 @@
+@@ -620,11 +631,12 @@
                                                              group);
 
      rewriter.setInsertionPointToEnd(group.getBodyBlock());
@@ -68,7 +51,7 @@
        calyx::AssignOp::create(rewriter, loc, opPipe.getLeft(), op.getLhs());
        calyx::AssignOp::create(rewriter, loc, opPipe.getRight(), op.getRhs());
      }
-@@ -674,6 +689,85 @@
+@@ -674,6 +686,58 @@
 
      getState<ComponentLoweringState>().setSeqResReg(out.getDefiningOp(), reg);
 
@@ -88,52 +71,25 @@
 +        !((from == 32 && to == 64) || (from == 64 && to == 32)))
 +      return op->emitError("floating primitive supports only f32 and f64");
 +    unsigned count = op->getNumOperands(), outIndex = 3 + count, doneIndex = outIndex + 1;
-+    std::string name = fma ? "std_float_fma_" + std::to_string(from) :
-+        "std_float_cast_" + std::to_string(from) + "_" + std::to_string(to);
-+    std::string source = floatCastSource.getValue();
-+    if (fma) source = StringRef(source).rsplit('/').first.str() + "/float_fma.sv";
++    StringRef name = fma ? "std_float_fma" : "std_float_cast";
++    SmallVector<Attribute> widths{
++        hw::ParamDeclAttr::get(fma ? "WIDTH" : "IN", rewriter.getI32IntegerAttr(from))};
++    if (!fma)
++      widths.push_back(hw::ParamDeclAttr::get("OUT", rewriter.getI32IntegerAttr(to)));
++    auto one = rewriter.getI1Type();
 +    auto component = getComponent();
 +    auto module = component->getParentOfType<ModuleOp>();
-+    auto one = rewriter.getI1Type();
-+    auto input = rewriter.getIntegerType(from), output = rewriter.getIntegerType(to);
-+    if (!SymbolTable::lookupSymbolIn(module, name)) {
-+      OpBuilder::InsertionGuard guard(rewriter);
-+      rewriter.setInsertionPointToStart(module.getBody());
-+      SmallVector<hw::PortInfo> ports;
-+      auto port = [&](StringRef name, Type type, hw::ModulePort::Direction dir,
-+                      StringRef flag = {}) {
-+        hw::PortInfo p;
-+        p.name = rewriter.getStringAttr(name);
-+        p.type = type;
-+        p.dir = dir;
-+        p.argNum = ports.size();
-+        p.loc = loc;
-+        NamedAttrList attributes;
-+        if (!flag.empty()) attributes.set(flag, rewriter.getI64IntegerAttr(1));
-+        if (name == "go") attributes.set("calyx.interval", rewriter.getI64IntegerAttr(1));
-+        p.attrs = attributes.getDictionary(rewriter.getContext());
-+        ports.push_back(p);
-+      };
-+      using Direction = hw::ModulePort::Direction;
-+      port("clk", one, Direction::Input, "calyx.clk");
-+      port("reset", one, Direction::Input, "calyx.reset");
-+      port("go", one, Direction::Input, "calyx.go");
-+      for (unsigned i = 0; i < count; ++i)
-+        port(fma ? "in" + std::to_string(i) : "in", input, Direction::Input);
-+      port("out", output, Direction::Output);
-+      port("done", one, Direction::Output, "calyx.done");
-+      auto declaration = hw::HWModuleExternOp::create(rewriter, loc,
-+          rewriter.getStringAttr(name), ports, StringRef(), rewriter.getArrayAttr({}));
-+      declaration->setAttr("filename", rewriter.getStringAttr(source));
-+    }
++    auto decl = module.lookupSymbol<hw::HWModuleExternOp>(name);
++    if (!decl || decl.isPrivate())
++      return op->emitError("expected public hw.module.extern @") << name;
 +    rewriter.setInsertionPointToStart(component.getBodyBlock());
 +    auto &state = getState<ComponentLoweringState>();
 +    SmallVector<Type> types{one, one, one};
-+    types.append(count, input);
-+    types.push_back(output);
++    types.append(count, rewriter.getIntegerType(from));
++    types.push_back(rewriter.getIntegerType(to));
 +    types.push_back(one);
 +    auto primitive = calyx::PrimitiveOp::create(rewriter, loc,
-+        types, state.getUniqueName("float"), rewriter.getArrayAttr({}), name);
++        types, state.getUniqueName("float"), rewriter.getArrayAttr(widths), name);
 +    auto reg = createRegister(loc, rewriter, component, to, state.getUniqueName("cast_result"));
 +    auto high = createConstant(loc, rewriter, component, 1, 1);
 +    auto group = createGroupForOp<calyx::GroupOp>(rewriter, op);
@@ -154,12 +110,12 @@
      return success();
    }
 
-@@ -2716,7 +2810,7 @@
+@@ -2716,7 +2780,7 @@
          XOrIOp, OrIOp, ExtUIOp, TruncIOp, CondBranchOp, BranchOp, MulIOp,
          DivUIOp, DivSIOp, RemUIOp, RemSIOp, ReturnOp, arith::ConstantOp,
          IndexCastOp, BitcastOp, FuncOp, ExtSIOp, CallOp, AddFOp, SubFOp, MulFOp,
 -        CmpFOp, FPToSIOp, SIToFPOp, DivFOp, math::SqrtOp>();
-+        CmpFOp, FPToSIOp, SIToFPOp, DivFOp, ExtFOp, TruncFOp, math::FmaOp, math::SqrtOp>();
++        CmpFOp, FPToSIOp, SIToFPOp, DivFOp, ExtFOp, TruncFOp, math::FmaOp, math::SqrtOp, hw::HWModuleExternOp>();
 
      RewritePatternSet legalizePatterns(&getContext());
      legalizePatterns.add<DummyPattern>(&getContext());

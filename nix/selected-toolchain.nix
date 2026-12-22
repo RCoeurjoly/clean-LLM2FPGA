@@ -9,12 +9,7 @@ let
   synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
   recipes = ../source/toolchain/nix;
   circtPackages = inputs.graph-circt-nix.packages.${system};
-  circt = (circtPackages.circt.override { enableSlang = false; }).overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      ../source/toolchain/nix/patches/graph-calyx-control-symbol-verification.patch
-      ../source/toolchain/nix/patches/graph-calyx-group-use-verification.patch
-    ];
-  });
+  circt = circtPackages.circt.override { enableSlang = false; };
   hardfloat = pkgsLlvm21.callPackage (recipes + /hardfloat.nix) { };
   calyx = pkgsLlvm21.callPackage (recipes + /calyx.nix) {
     calyxSrc = inputs.calyx-src;
@@ -33,9 +28,7 @@ in
   graph-torch-mlir-sdk = circtPackages.mlir;
   graph-circt = circt;
   graph-calyx-opt = calyxDriver;
-  graph-calyx-backend = pkgsLlvm21.callPackage (recipes + /graph-calyx-backend.nix) {
-    inherit calyx;
-  };
+  graph-calyx-backend = calyx;
   graph-yosys = synthesisPkgs.yosys;
   graph-four-state-verifier = synthesisPkgs.callPackage (
     recipes + /graph-four-state-verifier.nix

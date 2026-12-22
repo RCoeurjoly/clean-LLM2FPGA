@@ -60,6 +60,7 @@
               profile
               snapshot
               ;
+            inherit (pkgs) jq;
             pkgs = pkgsLlvm21;
           };
         direct = pipeline "direct" tools.model-snapshot;
@@ -67,12 +68,13 @@
         openxc7 = import ./nix/openxc7.nix { inherit inputs pkgs system; };
         tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
         boards = builtins.mapAttrs (
-          _: snapshot:
+          size: snapshot:
           let
             compiler = pipeline "board" snapshot;
             implementation = import ./nix/board.nix {
               inherit pkgs tools openxc7;
               inherit (compiler.stages) rtl;
+              validation = if size == "1M" then compiler.checks else null;
             };
           in
           {
@@ -85,10 +87,7 @@
           pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value) stages;
       in
       {
-        formatter = import ./nix/formatter.nix {
-          inherit pkgs;
-          inherit (pkgsLlvm21) rustfmt;
-        };
+        formatter = import ./nix/formatter.nix { inherit pkgs; };
         devShells.default = pkgs.mkShellNoCC {
           packages = [ pkgs.cloc ];
         };
@@ -113,6 +112,14 @@
               }) boards
             );
             inherit (pkgs) openfpgaloader openocd;
+            board-exact = boards."1M".checks.exact;
+            board-ports = boards."1M".checks.ports;
+            board-sweep = boards."1M".checks.exact.overrideAttrs {
+              name = "tinystories-1m-board-sweep";
+              BOARD_SWEEP = boards."1M".checks.finite;
+            };
+            board-reference = boards."1M".checks.reference;
+            board-verify = boards."1M".checks.verify;
             board-infer = pkgs.writeShellScriptBin "board-infer" ''
               export BOARD_TOKENIZER=${tokenizer}
               exec ${
@@ -128,11 +135,11 @@
         checks = {
           direct-quantization = direct.checks.quantization;
           torchao-quantization = torchao.checks.quantization;
-          board = boards."1M".checks.board;
-          frames = boards."1M".checks.frames;
+          inherit (boards."1M".checks) board frames calyx-arithmetic;
+          board-exact = boards."1M".checks.exact;
+          board-ports = boards."1M".checks.ports;
           board-infer = boards."1M".checks.infer tokenizer;
-          inherit (direct.checks) qparams model-memory calyx-arithmetic;
-          calyx-sharing = tools.graph-calyx-backend.tests;
+          inherit (direct.checks) qparams model-memory;
           simulator = tools.graph-four-state-verifier.tests;
         };
       }

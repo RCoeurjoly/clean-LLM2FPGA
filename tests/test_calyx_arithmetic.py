@@ -53,14 +53,17 @@ class ArithmeticTests(unittest.TestCase):
                 source=source,
             )
             source = self.run_tool(
-                os.environ["MLIR_OPT"], "--arith-expand", source=source
+                os.environ["MLIR_OPT"],
+                "--arith-expand",
+                source=source,
             )
+            library = Path(os.environ["CALYX_LIBRARY"])
+            declarations = (library / "primitives/float/declarations.mlir").read_text()
             lowered = self.run_tool(
                 os.environ["CALYX_OPT"],
-                "--calyx-float-cast-source=" + os.environ["FLOAT_CAST"],
                 "--lower-scf-to-calyx=top-level-function=main write-json=memory",
                 "--symbol-dce",
-                source=source,
+                source=source.replace("module {", "module {\n" + declarations, 1),
             )
             program = self.run_tool(
                 os.environ["CALYX_TRANSLATE"], "--export-calyx", source=lowered
@@ -171,7 +174,22 @@ class ArithmeticTests(unittest.TestCase):
     def test_checkpoint_value_reaches_rtl(self):
         for name in ("resource-weight", "resource-copy"):
             with self.subTest(name=name):
-                self.check(case(name), [(0, 0x3F8CD1EC)], 1, 32)
+                source = case(name)
+                if name == "resource-copy":
+                    # The isolated fixture needs Linalg loaded explicitly.
+                    source = self.run_tool(
+                        os.environ["TORCH_OPT"],
+                        "--convert-torch-to-linalg",
+                        "--refback-munge-memref-copy",
+                        source=source,
+                    )
+                    source = self.run_tool(
+                        os.environ["MLIR_OPT"],
+                        "--convert-linalg-to-loops",
+                        "--lower-affine",
+                        source=source,
+                    )
+                self.check(source, [(0, 0x3F8CD1EC)], 1, 32)
 
     def test_model_rounding_to_nearest_even(self):
         magnitudes = (0.0, 0.1, 0.5, 1.5, 2.5, 3.7, 1e20, math.inf)
@@ -200,6 +218,56 @@ class ArithmeticTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.check(case(name), pairs, 32, 32, ulps=4)
 
+    def test_board_exp_and_tanh_match_aten_bits(self):
+        import torch
+
+        # Use full AVX2 vectors, including saturation, signed zeros and the
+        # subnormal tail of the nonpositive softmax exponential.
+        magnitudes = torch.tensor(
+            [
+                0.0,
+                1e-40,
+                1e-8,
+                0.1,
+                0.5,
+                1.0,
+                2.0,
+                8.664339742,
+                8.665,
+                20.0,
+                80.0,
+                88.0,
+                100.0,
+                104.0,
+                105.0,
+                torch.finfo(torch.float32).max,
+            ]
+        )
+        signed = torch.cat((-magnitudes, magnitudes))
+        library = Path(os.environ["SLEEF_MLIR"]).read_text()
+        for name, inputs, outputs in [
+            ("exp_nonpositive", -magnitudes, torch.exp(-magnitudes)),
+            ("tanh_f32", signed, torch.tanh(signed)),
+        ]:
+            with self.subTest(name=name):
+                source = self.run_tool(
+                    os.environ["MLIR_OPT"],
+                    "--inline",
+                    "--canonicalize",
+                    "--cse",
+                    source=library
+                    + f"""
+                    func.func @main(%x: f32) -> f32 {{
+                      %y = func.call @{name}(%x) : (f32) -> f32
+                      return %y : f32
+                    }}""",
+                )
+                pairs = [
+                    (float_bits(x), float_bits(y))
+                    for x, y in zip(inputs, outputs, strict=True)
+                ]
+                self.check(source, pairs, 32, 32)
+
     def test_polynomial_fma_is_fused(self):
         a, b, c = 1 + 2**-23, 1 - 2**-23, -1.0
         cases = [
@@ -227,6 +295,14 @@ class ArithmeticTests(unittest.TestCase):
             lower + " write-json=memory",
             source=case("round64").replace("math.roundeven", "math.round"),
             error="Unhandled operation",
+        )
+
+    def test_missing_primitive_is_a_diagnostic(self):
+        self.run_tool(
+            os.environ["CALYX_OPT"],
+            "--lower-scf-to-calyx=top-level-function=main",
+            source=case("fma"),
+            error="expected public hw.module.extern @std_float_fma",
         )
 
 

@@ -8,8 +8,8 @@ from tools.verify_frames import (
     check_init,
     check_mode,
     location,
+    rom_sites,
     verify,
-    vocabulary_sites,
 )
 
 
@@ -26,7 +26,7 @@ class FrameTests(unittest.TestCase):
         # Reverse the sites to distinguish placement from logical bank order.
         sites = {f"model.mem_2.mem.0.{i}": f"RAMB36_X0Y{7 - i}" for i in range(8)}
         words = [1 | (256 << 9) | (511 << 27), 2 << 18] + [0] * 4094 + [7]
-        banks = vocabulary_sites(sites, words)
+        banks = rom_sites(sites, "mem_2", words, 9)
         self.assertEqual(
             [banks[f"RAMB36_X0Y{i}"][:9] for i in (7, 6, 5, 4)],
             ["100000000", "000000001", "000000000", "111111111"],
@@ -34,10 +34,28 @@ class FrameTests(unittest.TestCase):
         self.assertEqual(banks["RAMB36_X0Y5"][9:18], "010000000")
         self.assertEqual(banks["RAMB36_X0Y3"], "111".ljust(36864, "0"))
         with self.assertRaises(ValueError):
-            vocabulary_sites(sites, words[:-1])
+            rom_sites(sites, "mem_2", words[:-1], 9)
         sites.pop("model.mem_2.mem.0.2")
         with self.assertRaises(ValueError):
-            vocabulary_sites(sites, words)
+            rom_sites(sites, "mem_2", words, 9)
+
+    def test_packed_parameters_skip_constant_bits_and_share_addresses(self):
+        sites = {"model.mem_8.mem.0.0": "RAMB18_X0Y1"}
+        # Two 2048-word pages share a 9-bit port. Only bits 0 and 2 vary.
+        words = [10] * 4096
+        words[0], words[1], words[2048] = 11, 15, 14
+        drivers = [123, "1", 124, "1", "0"]
+        bank = rom_sites(sites, "mem_8", words, 9, drivers)["RAMB18_X0Y1"]
+        self.assertEqual(bank, "100100000110000000".ljust(18432, "0"))
+        # Flipping an entire constant column leaves the BRAM payload intact.
+        with self.assertRaisesRegex(ValueError, "constant"):
+            rom_sites(sites, "mem_8", [w ^ 2 for w in words], 9, drivers)
+
+    def test_one_bit_causal_mask_skips_parity_lanes(self):
+        sites = {"model.mem_83.mem.0.0": "RAMB18_X0Y0"}
+        mask = [1] * 8 + [1, 0, 1]
+        bank = rom_sites(sites, "mem_83", mask, 1, [5] + ["0"] * 7)
+        self.assertEqual(bank["RAMB18_X0Y0"], "111111110101".ljust(18432, "0"))
 
     def test_mode_bits_for_shared_vocabulary_and_cache(self):
         def mode(read, write, features):
@@ -132,8 +150,8 @@ class FrameTests(unittest.TestCase):
         check_init(cell(36, 0x8001, 1), "RAMB36_X0Y1", bits)
         lower = cell(18, 1, 1)
         upper = cell(18, 128, 0)
-        check_init(lower, "RAMB18_X0Y2", bits)
-        check_init(upper, "RAMB18_X0Y3", bits)
+        self.assertEqual(check_init(lower, "RAMB18_X0Y2", bits)[:9], "100000001")
+        self.assertEqual(check_init(upper, "RAMB18_X0Y3", bits)[:9], "000000010")
         with self.assertRaises(ValueError):
             check_init(lower, "RAMB18_X0Y3", bits)
         with self.assertRaises(ValueError):

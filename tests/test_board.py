@@ -5,13 +5,12 @@ from pathlib import Path
 import unittest
 
 import torch
-from transformers import StaticCache
 
+from board_vectors import decode, replay
 from model.quantize import load_model, token_windows
 from model.quantize_torchao import quantize
-from tools.bind_memories import memory_shapes
 from tools.board_fit import check_bram_sites, check_placement, resources
-from tools.board_memory import report
+from tools.board_memory import memory_shapes, report
 
 
 class BoardTests(unittest.TestCase):
@@ -19,7 +18,13 @@ class BoardTests(unittest.TestCase):
         config = json.loads(
             (Path(os.environ["MODEL_SNAPSHOT"]) / "config.json").read_text()
         )
-        memories = memory_shapes(Path(os.environ["BOARD_FUTIL"]).read_text())
+        memories = memory_shapes(
+            json.loads(Path(os.environ["BOARD_INTERFACE"]).read_text())
+        )
+        self.assertSetEqual(
+            {p.name for p in Path(os.environ["BOARD_IMAGES"]).iterdir()},
+            {f"{name}.hex" for name in memories},
+        )
         details = report(config, memories)
         bits = details["allocation_bits"]
         width = config["hidden_size"]
@@ -66,25 +71,18 @@ class BoardTests(unittest.TestCase):
     def test_incremental_decoder_and_embedding_against_the_checkpoint(self):
         model = quantize(load_model(os.environ["MODEL_SNAPSHOT"])).model
         board = Path(os.environ["BOARD_MODEL"])
-        codes, scales, positions, banks = torch.load(board / "params.pt")
+        params = torch.load(board / "params.pt")
+        codes, scales, _, _ = params
         torch.testing.assert_close(codes, model.lm_head.weight.qdata, atol=0, rtol=0)
         torch.testing.assert_close(scales, model.lm_head.weight.scale, atol=0, rtol=0)
         windows = token_windows(Path(os.environ["CALIBRATION"]))
 
-        def replay(tokens):
-            cache = StaticCache(config=model.config, max_cache_len=32)
-            return torch.stack(
-                [
-                    model(
-                        token.reshape(1, 1), past_key_values=cache, use_cache=True
-                    ).logits[0, 0]
-                    for token in tokens[0]
-                ]
-            )
+        def logits(inputs):
+            return torch.stack([row for w in inputs for row, _ in replay(model, w[0])])
 
-        baseline = torch.cat([replay(tokens) for tokens in windows])
+        baseline = logits(windows)
         model.transformer.wte.weight.copy_(codes * scales)
-        tied = torch.cat([replay(tokens) for tokens in windows])
+        tied = logits(windows)
         self.assertTrue(torch.isfinite(tied).all())
         matches = (tied.argmax(1) == baseline.argmax(1)).sum().item()
         error = (tied - baseline).abs().mean().item()
@@ -97,34 +95,21 @@ class BoardTests(unittest.TestCase):
         tokens = windows[-1]
         tokens[0, 0] = 50256
         tokens[0, -1] = 0
-        expected = replay(tokens)
-        layer = torch.export.load(board / "model.pt2").module()
+        expected = logits([tokens])
         projection = torch.export.load(board / "projection.pt2").module()
         project = torch.vmap(projection, in_dims=(None, None, 0, 0), chunk_size=4096)
         weights = codes.contiguous().view(torch.int32)
-        layers = model.config.num_layers
-        keys = torch.full((layers, 32, model.config.hidden_size), float("nan"))
-        values = torch.full_like(keys, float("nan"))
-        for i, token in enumerate(tokens[0]):
-            hidden = positions[i]
-            row = codes[token]
-            mask = torch.arange(32, dtype=torch.int32) - i
-            for n in range(layers):
-                hidden, key, value, q, scale = layer(
-                    hidden,
-                    row,
-                    scales[token],
-                    mask,
-                    keys[n],
-                    values[n],
-                    *(bank[n] for bank in banks),
-                )
-                keys[n, i], values[n, i] = key, value
-                row = torch.zeros_like(row)
+        checked = 0
+        for i, n, _, outputs in decode(board, params, tokens[0]):
+            if n + 1 != model.config.num_layers:
+                continue
+            q, scale = outputs[-2:]
             actual = project(q.contiguous().view(torch.int32), scale, weights, scales)[
                 :, 0
             ]
             torch.testing.assert_close(actual, expected[i], rtol=0, atol=0)
+            checked += 1
+        self.assertEqual(checked, len(expected))
 
     def test_fit_counts_shared_bram_sites_and_memory_luts(self):
         cells = {"RAMB36E1": 954, "RAMB18E1": 2, "LUT6": 7, "RAM64M": 3}

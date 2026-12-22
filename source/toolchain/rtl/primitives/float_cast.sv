@@ -36,25 +36,3 @@ module std_float_cast #(
     end
   end
 endmodule
-
-module std_float_cast_32_64 (
-    input clk,
-    reset,
-    go,
-    input [31:0] in,
-    output [63:0] out,
-    output done
-);
-  std_float_cast #(32, 64) cast (.*);
-endmodule
-
-module std_float_cast_64_32 (
-    input clk,
-    reset,
-    go,
-    input [63:0] in,
-    output [31:0] out,
-    output done
-);
-  std_float_cast #(64, 32) cast (.*);
-endmodule

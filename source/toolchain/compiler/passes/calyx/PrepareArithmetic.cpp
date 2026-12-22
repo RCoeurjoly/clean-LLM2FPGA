@@ -35,25 +35,6 @@ struct PrepareArithmetic
               resource.getType(),
               resource.getRawHandle().getBlob()->getData()));
         }
-      } else if (auto copy = dyn_cast<memref::CopyOp>(op)) {
-        auto type = llvm::cast<MemRefType>(copy.getSource().getType());
-        if (!type.hasStaticShape()) {
-          copy.emitError("Calyx memory copy requires a static shape");
-          signalPassFailure();
-          return;
-        }
-        auto zero = arith::ConstantIndexOp::create(b, loc, 0);
-        auto one = arith::ConstantIndexOp::create(b, loc, 1);
-        SmallVector<Value> indices;
-        for (int64_t size : type.getShape()) {
-          auto upper = arith::ConstantIndexOp::create(b, loc, size);
-          auto loop = scf::ForOp::create(b, loc, zero, upper, one);
-          indices.push_back(loop.getInductionVar());
-          b.setInsertionPointToStart(loop.getBody());
-        }
-        auto value = memref::LoadOp::create(b, loc, copy.getSource(), indices);
-        memref::StoreOp::create(b, loc, value, copy.getTarget(), indices);
-        b.eraseOp(op);
       } else if (auto neg = dyn_cast<arith::NegFOp>(op)) {
         auto type = b.getIntegerType(neg.getType().getIntOrFloatBitWidth());
         auto sign = arith::ConstantOp::create(
@@ -89,25 +70,6 @@ struct PrepareArithmetic
                                            magnitude, magic);
         auto result =
             arith::SelectOp::create(b, loc, small, value, round.getOperand());
-        b.replaceOp(op, result.getResult());
-      } else if (auto cast = dyn_cast<arith::TruncFOp>(op)) {
-        if (cast.getRoundingmode().value_or(
-                arith::RoundingMode::to_nearest_even) !=
-            arith::RoundingMode::to_nearest_even) {
-          cast.emitError("unsupported floating-point rounding mode");
-          signalPassFailure();
-          return;
-        }
-        auto constant = cast.getIn().getDefiningOp<arith::ConstantFloatOp>();
-        if (!constant)
-          return;
-        auto value = constant.value();
-        auto type = llvm::cast<FloatType>(cast.getType());
-        bool losesInfo;
-        value.convert(type.getFloatSemantics(),
-                      llvm::APFloat::rmNearestTiesToEven, &losesInfo);
-        auto result =
-            arith::ConstantOp::create(b, loc, FloatAttr::get(type, value));
         b.replaceOp(op, result.getResult());
       } else if (isa<arith::MinimumFOp, arith::MaximumFOp>(op)) {
         bool minimum = isa<arith::MinimumFOp>(op);

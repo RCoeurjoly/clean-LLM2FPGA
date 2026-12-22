@@ -48,27 +48,3 @@ module std_float_fma #(
     end
   end
 endmodule
-module std_float_fma_32 (
-    input clk,
-    reset,
-    go,
-    input [31:0] in0,
-    in1,
-    in2,
-    output [31:0] out,
-    output done
-);
-  std_float_fma #(32) fma (.*);
-endmodule
-module std_float_fma_64 (
-    input clk,
-    reset,
-    go,
-    input [63:0] in0,
-    in1,
-    in2,
-    output [63:0] out,
-    output done
-);
-  std_float_fma #(64) fma (.*);
-endmodule
