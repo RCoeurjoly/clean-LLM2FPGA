@@ -1,0 +1,187 @@
+#+title: TinyStories compiler review at 757a8cee
+
+I reviewed the 1M YPCB-00338-1P1 bitstream for xc7k480tffg1156-2 and the
+five checkpoints in plan/project-plan_v2. I kept the source tree unchanged.
+
+* High priority — distinguish scaling results from numerical success
+
+The model is the tied INT8 PyTorch implementation in model/board.py,
+with single-threaded AVX2 execution and a 32-position StaticCache. I used
+the same input histories for every implementation, including after a
+mismatched prediction. The comparisons use each checkpoint's own weights.
+
+| Size | Different hidden values in first block of Once | Different FP32 logits | Different winners |
+|------+------------------------------------------------+-----------------------+-------------------|
+| 1M   | 0 / 64                                         |                     0 |                 0 |
+| 3M   | 110 / 128                                      |            11,358,047 |                11 |
+| 8M   | 136 / 256                                      |            11,009,817 |                 6 |
+| 28M  | 446 / 512                                      |            11,358,063 |                10 |
+| 33M  | 768 / 768                                      |            11,255,428 |                 6 |
+
+Each row covers 226 input positions and 11,358,082 logits. The first
+column compares the exported decoder with loop MLIR. The other columns
+compare the full PyTorch model with the flattened MLIR input to Calyx.
+The replay uses the packed vocabulary in weights.json. With 1M and 3M I
+also reproduced the counts using the converted mem_2.hex file.
+
+The 3M check passed even though the discrepancy is visible in the first
+block. For calibration-0 at position 13, input 6016, MLIR chose 11 and
+PyTorch chose 2266. The test at tests/test_board.py lines 70–112 exercises
+the exported block and row projection. Its later image checks validate
+storage. Neither executes the lowered arithmetic. The 1M specialization
+in nix/pipeline.nix lines 132–145 and 165–175 bypasses the approximate
+math path. Other sizes take it. The comparison locates a divergence by
+the loop stage. It does not isolate a single responsible operation.
+
+Keep resource reports for oversized designs. Add a separate numerical
+result per size using the existing replay. Record the first failing
+checkpoint in the pipeline and keep its input. Count compilation, fit
+and equivalence independently. A passing export check is useful on its
+own. Expose a deployable bitstream only for sizes with numerical checks.
+The current fit gate already rejects oversized mappings.
+
+To inspect the inputs to the 3M replay, build these stages from the repo
+root. Substitute the other checkpoint sizes to inspect their inputs.
+
+#+begin_src bash
+nix build --no-link --print-out-paths .#tinystories-3M-{board-quantized,board-loops,board-flat,snapshot}
+#+end_src
+
+I used a temporary diagnostic based on [[file:../tests/test_board_exact.py][the 1M exact test]] and
+[[file:../tests/board_vectors.py][the fixed input histories]]. It read the layer count and hidden width
+from each export, loaded mem_2 from weights.json and compared the logits
+captured by observe_logits with the tied PyTorch reference. The command
+above builds the inputs only. The diagnostic and its per-position results
+were separate review artifacts.
+
+* High priority — gate changes to the complete 1M implementation
+
+nix/board.nix lines 145–152 requires export, exact MLIR, arithmetic and
+memory-port checks. The protocol checks in nix/checks.nix lines 94–145
+use the generated kernel. tests/test_calyx_arithmetic.py builds isolated
+operators. The full board also changes Calyx sharing via text edits in
+nix/pipeline.nix lines 82–93. A regression in a shared result, the winner
+data or the JTAG wrapper can escape the current numerical checks.
+
+For example, changing the result slice at rtl/ypcb.sv line 146 would
+leave every flake check's inputs unchanged. The top level first enters
+the deployment path in nix/board.nix line 14. Frame verification validates
+configuration and memory contents but cannot determine which output
+bits the board should send.
+
+Preserve a small reproducible test from the existing offline simulation
+work. Exercise the exact RTL supplied to synthesis, including model_top,
+the board transaction and the synthesis memory images. The two boundary
+IDs followed by a fresh Once request cover a cache update and restart.
+Check the returned IDs 628, 5045 and 2402, and compare the logit writes and
+new cache rows to the same PyTorch run. Flip a result bit in a test copy
+to verify detection. Keep longer hardware and simulation records tied
+to an image hash. This is a regression test with finite coverage.
+
+I checked the cached bitstream and reference hashes, and reran the offline
+audit of the local hardware transcript in build/plan/1M-hardware. All 844
+recorded winners matched. The files are ignored by Git. A clean checkout
+does not include the full replay harness or the 844-request transcript.
+I did not run hardware or repeat place and route.
+
+* Medium priority — reject stale USER1 data
+
+rtl/ypcb.sv lines 124–135 latches a busy response on acceptance of a
+valid request. tools/infer.py lines 24–43 accepts an immediate idle
+response if its length and token look valid. At a context restart a
+previous length of one is sufficient to pass. I reproduced this with a
+constant scan reply of 0xa1010962. Input 50256 yielded the old token
+2402 even though the reference starts with 628. A one-request replay
+for Once also reported PASS with this unchanging reply.
+
+Require the busy acknowledgement before accepting completion. Update
+the mocks in tests/test_infer.py to include it and add a stuck-reply case.
+This concerns lost or stale transactions. The archived hardware audit
+checked the busy transitions separately.
+
+* Reducing the review burden
+
+The requested cloc 2.08 command gives 4,377 lines. Removing 34 lines of
+Org and 20 lines of license text and adding 615 MLIR and 10 XDC gives
+4,948 tracked code lines with tests. Of these, 3,625 are outside tests/.
+The 1,208 lines of test Python account for most of the 2,027 Python lines.
+
+#+begin_src sh
+cloc --fmt=1 --vcs=git --exclude-lang=Markdown
+cloc --fmt=1 --vcs=git --exclude-dir=plan,docs,maintainability \
+  --exclude-lang=Markdown,Text --force-lang=C++,mlir --force-lang=Tcl/Tk,xdc
+#+end_src
+
+1. Make the 1M board bitstream the default. flake.nix line 107 currently
+   selects the direct full-sequence netlist. Retire direct-* and the
+   standalone torchao-* comparison targets while retaining TorchAO for
+   board quantization. The following four whole files account for 219
+   lines before simplifying shared branches. Keep the model-memory
+   check, which currently comes from direct.checks, and keep coverage
+   for the board quantizer and export.
+   - nix/synthesis.nix, 65
+   - nix/rtl-comparison.nix, 41
+   - tests/test_qparams.py, 89
+   - tests/extract_operation.py, 24
+2. Remove the direct-only custom decompositions in model/import_torch.py
+   lines 5–32 with that profile. I imported both exports of all five
+   sizes with and without the custom table. All ten raw Torch MLIR texts
+   were identical. Keep the separate freeze_buffers workaround until
+   tested independently. The 1Layer-21M target falls outside the five
+   sizes in plan/project-plan_v2 line 277.
+3. Audit the seven nextpnr patches fetched in nix/openxc7.nix lines 43–55.
+   They add 383 cloc diff lines outside the Git count, for 5,331 lines
+   when added to the 4,948 above. This excludes unmeasured differences
+   in upstream forks. Review the inline placer edit and the FASM parser
+   edit in nix/prjxray.nix too. They are counted as Nix.
+   - 0038 and 0040–0043 account for 323 external lines. They concern
+     diagnostic settings and checkpoint handling. The board command
+     starts from a fresh netlist. Try a reduced patch set and compare
+     route legality, timing, decoded frames, placement and replay results.
+     0041 also changes how PIPs are named, so review it separately.
+   - 0044 and 0045 dry-apply against the pinned source without those
+     five patches. This checks patch dependencies only. I did not rebuild
+     the router. Keep the RAMB36 odd-width correction in 0045. The 1M
+     vocabulary uses 9-bit ports and the frame checker requires this mode.
+4. The manual schedule in source/board/step.mlir accounts for 194 lines.
+   Pay particular attention to the positional binding between the state
+   dictionary in model/board.py lines 127–130, the decoder call in
+   step.mlir lines 138–171 and the bank numbering in nix/calyx-rtl.nix
+   lines 60–67. Swaps of equally shaped banks can pass shape checks.
+   Preserve end-to-end numerical tests when simplifying this code.
+
+* What merits keeping
+
+I reproduced a specific upstream rounding failure with the pinned
+mlir-opt option --math-expand-ops=ops=roundeven,round. FP32 0x3effffff,
+immediately below 0.5, rounds to 1 in this expansion, including the
+emitted RTL in Icarus. PyTorch and PrepareArithmetic.cpp lines 46–73
+return positive zero. The local RTL also passed the negative counterpart
+0xbeffffff with negative zero. Add both inputs to the existing test at
+tests/test_calyx_arithmetic.py line 194. Keep this local lowering until
+an upstream alternative passes them.
+
+The tied INT8 embedding is a reasonable storage choice. The 1M board
+occupies 927 out of 955 BRAM tiles. Using the six fixed 32-token windows,
+I measured next-token perplexity on 186 within-window transitions using
+the same incremental cache for all three models.
+
+| Model                              | Perplexity |
+|------------------------------------+------------|
+| Original FP32                      |      51.74 |
+| TorchAO with FP32 input embeddings |      53.58 |
+| Tied INT8 board reference          |      52.71 |
+
+These short calibration windows support a sanity check only. For a
+quality claim, use a separate held-out TinyStories sample with identical
+context boundaries and publish the token count and FP32 baseline.
+Keep model quality separate from compilation fidelity.
+
+* Verification scope
+
+The offline flake check succeeded with cached results. I reran the board,
+exact, host, frame and arithmetic unit suites directly using the pinned
+environments. 38 tests passed. The optional exhaustive sweep was skipped
+in this fresh run. The existing Nix sweep result was cached. I also built
+the 3M board check, replayed all five planned checkpoints through MLIR
+and verified the archived hardware results. No source changes were made.
