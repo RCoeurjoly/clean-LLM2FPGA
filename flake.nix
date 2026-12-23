@@ -20,10 +20,6 @@
       url = "github:calyxir/calyx";
       flake = false;
     };
-    kev-gpt-src = {
-      url = "github:RCoeurjoly/kev-gpt";
-      flake = false;
-    };
   };
 
   outputs =
