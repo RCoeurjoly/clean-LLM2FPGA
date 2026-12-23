@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/master";
     nixpkgs-llvm21.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # Synthesis tools can track a newer release independently of the LLVM SDKs.
+    # Synthesis tools and the Hugging Face fetcher use a newer release than the LLVM SDKs.
     nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     openxc7 = {
@@ -36,7 +36,9 @@
           inherit system;
           config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "torch";
         };
-        snapshots = import ./nix/tinystories.nix { inherit pkgs; };
+        snapshots = import ./nix/tinystories.nix {
+          pkgs = inputs.nixpkgs-synthesis.legacyPackages.${system};
+        };
         tools = import ./nix/selected-toolchain.nix {
           inherit
             inputs

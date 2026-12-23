@@ -142,7 +142,7 @@ uses a smaller set of boundary values in Icarus.
 
 The [TinyStories dataset](https://huggingface.co/datasets/roneneldan/TinyStories)
 is the training corpus. The build downloads just the selected pretrained
-model's configuration and weights, with [pinned revisions and file hashes](../nix/tinystories.nix).
+model's configuration and weights, with [pinned revisions and snapshot hashes](../nix/tinystories.nix).
 The following are separate targets. Use the spelling and capitalization shown.
 
 ```sh
