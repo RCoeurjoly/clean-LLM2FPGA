@@ -56,6 +56,13 @@ pkgs.runCommand "tinystories-${variant}rtl"
       data=${memories}
     ''
     + pkgs.lib.optionalString board ''
+      # Before loading parameters the only nonzero images are the two
+      # final normalization tensors and the mask. Their port IDs depend on
+      # scratch allocation, so record the actual names for deployment checks.
+      jq -e '[to_entries[] | select(any(.value.data[]; . != 0)) | .key]
+        | sort_by(ltrimstr("mem_") | tonumber)
+        | if length == 3 then . else error("expected three constant images") end' \
+        "$data" > "$out/constants.json"
       # Preserve CIRCT's types, static constants, zeroed caches and scratch.
       jq -c --slurpfile weights ${weights} '
         if ($weights[0] | keys) != ([2, 3, range(6; 25)] | map("mem_\(.)") | sort)

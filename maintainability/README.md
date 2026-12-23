@@ -443,8 +443,8 @@ export. It is independent of the MLIR implementation.
   eligible for Calyx's standard unsigned divider sharing. Full-sequence
   profiles use Calyx's `@new_fsm` on repeated loops.
 - [The 1M port check](../nix/checks.nix) also runs Calyx with its native
-  verification enabled. Yosys SAT proved all 228 assignment checks.
-  The state register alone has a check with 1,196 guards. Slang expands
+  verification enabled. Yosys SAT proved all 229 assignment checks.
+  The largest check has 1,202 guards. Slang expands
   this into a tree of wide adders. Yosys `submod` isolates the logic and
   `wreduce` narrows the counts. The proof then fits within 2 GiB and
   detects a deliberately duplicated guard. This avoids patching Calyx's
@@ -487,11 +487,11 @@ export. It is independent of the MLIR implementation.
   `[1,2,3]` of a `[2,3,4]` buffer. The remaining
   [row-major correction](../source/toolchain/nix/patches/graph-memref-row-major-flatten.patch)
   yields 23. The 1M numerical check includes the resulting addresses.
-- The [MLIR implementation](../source/board) makes the numerical choices and
-  schedule visible for review. The highest-risk code is the reduction order,
-  SLEEF arithmetic and packing of layer parameters. The exact test runs the
-  actual flat memory accesses passed to Calyx. The 1M board also uses
-  `math-expand-ops=ops=fpowi` and bypasses the custom polynomial pass.
+- The [Torch passes](../source/toolchain/compiler/passes/torch) implement
+  reduction order, SLEEF arithmetic and FP32 batch matrix contraction.
+  The [application caller](../source/board/step.mlir) defines the schedule
+  and parameter packing. Every export uses the same math passes. Each
+  checkpoint's replay runs the flat memory accesses passed to Calyx.
 
 #### Why some changes to the compiler remain
 

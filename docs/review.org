@@ -127,8 +127,7 @@ cloc --fmt=1 --vcs=git --exclude-dir=plan,docs,maintainability \
    lines 5–32 with that profile. I imported both exports of all five
    sizes with and without the custom table. All ten raw Torch MLIR texts
    were identical. Keep the separate freeze_buffers workaround until
-   tested independently. The 1Layer-21M target falls outside the five
-   sizes in plan/project-plan_v2 line 277.
+   tested independently.
 3. Audit the seven nextpnr patches fetched in nix/openxc7.nix lines 43–55.
    They add 383 cloc diff lines outside the Git count, for 5,331 lines
    when added to the 4,948 above. This excludes unmeasured differences

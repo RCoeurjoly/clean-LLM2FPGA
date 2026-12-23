@@ -49,9 +49,4 @@ builtins.mapAttrs snapshot {
     config = "sha256-yC8lFxsMrt5hykLHKCCVU/iqGcF8AsG0+bjTx3rwvpQ=";
     weights = "sha256-QTFtO60893ZsvDZEOnHF7wUyGhxPoUhV31N5mMba0wI=";
   };
-  "1Layer-21M" = {
-    rev = "0d983335d1447a805aa0f4c0c440e257a0a87f44";
-    config = "sha256-N9CjjNNWL+MoaTWcheb9k3Sph/RsnrryRAvNkdeOI/8=";
-    weights = "sha256-5K/o8S9wWumB5DgYZcz+6aOVCFT4hQ+uKXf+n4SuOlc=";
-  };
 }

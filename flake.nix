@@ -1,5 +1,5 @@
 {
-  description = "TinyStories quantized PyTorch-to-Xilinx netlists and XC7K480T bitstreams";
+  description = "PyTorch-to-RTL compiler and TinyStories XC7K480T examples";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/master";
@@ -49,11 +49,22 @@
             pkgs
             pkgsLlvm21
             ;
-          snapshot = snapshots."1M";
         };
+        compileWith =
+          {
+            compact ? true,
+          }:
+          file:
+          (import ./nix/pipeline.nix {
+            inherit tools compact;
+            pkgs = pkgsLlvm21;
+            kernels.model = { inherit file; };
+          }).stages;
+        compile = compileWith { };
+        model-snapshot = snapshots."1M";
         pipeline =
           profile: snapshot:
-          import ./nix/pipeline.nix {
+          import ./nix/tinystories-pipeline.nix {
             inherit
               inputs
               tools
@@ -63,30 +74,37 @@
             inherit (pkgs) jq;
             pkgs = pkgsLlvm21;
           };
-        direct = pipeline "direct" tools.model-snapshot;
-        torchao = pipeline "torchao" tools.model-snapshot;
+        direct = pipeline "direct" model-snapshot;
+        torchao = pipeline "torchao" model-snapshot;
         openxc7 = import ./nix/openxc7.nix { inherit inputs pkgs system; };
         tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
         boards = builtins.mapAttrs (
-          size: snapshot:
+          _: snapshot:
           let
             compiler = pipeline "board" snapshot;
             implementation = import ./nix/board.nix {
               inherit pkgs tools openxc7;
               inherit (compiler.stages) rtl;
-              validation = if size == "1M" then compiler.checks else null;
+              validation = compiler.checks;
             };
           in
           {
             inherit (compiler) checks;
-            stages = compiler.stages // implementation // { check = compiler.checks.board; };
+            stages =
+              compiler.stages
+              // implementation
+              // {
+                check = compiler.checks.board;
+                inherit (compiler.checks) numerics exact;
+              };
           }
-        ) (snapshots // { "1M" = tools.model-snapshot; });
+        ) snapshots;
         stagePackages =
           prefix: stages:
           pkgs.lib.mapAttrs' (name: value: pkgs.lib.nameValuePair "${prefix}-${name}" value) stages;
       in
       {
+        lib = { inherit compile; };
         formatter = import ./nix/formatter.nix { inherit pkgs; };
         devShells.default = pkgs.mkShellNoCC {
           packages = [ pkgs.cloc ];
@@ -104,6 +122,7 @@
             size: board: stagePackages "tinystories-${size}-board" board.stages
           ) boards
           // {
+            inherit model-snapshot;
             default = direct.stages.netlist;
             tinystories-board-memory = pkgs.linkFarm "tinystories-board-memory" (
               pkgs.lib.mapAttrsToList (size: board: {
@@ -112,7 +131,6 @@
               }) boards
             );
             inherit (pkgs) openfpgaloader openocd;
-            board-exact = boards."1M".checks.exact;
             board-ports = boards."1M".checks.ports;
             board-sweep = boards."1M".checks.exact.overrideAttrs {
               name = "tinystories-1m-board-sweep";
@@ -133,6 +151,16 @@
             };
           };
         checks = {
+          pipeline-axes = direct.checks.pipeline compile "axes";
+          pipeline-rows = direct.checks.pipeline compile "rows";
+          pipeline-rows-unfused = direct.checks.pipeline (compileWith { compact = false; }) "rows";
+          pipeline-batched = direct.checks.pipeline compile "batched";
+          pipeline-matmul = direct.checks.pipeline compile "matmul";
+          # Keep the independent golden predictions for the historical 1M failures.
+          board-history = pkgs.runCommand "tinystories-1m-history" { } ''
+            ${pkgs.jq}/bin/jq -e '.once.tied | [.[17], .[28]] == [287, 2497]' \
+              ${boards."1M".checks.reference} > "$out"
+          '';
           direct-quantization = direct.checks.quantization;
           torchao-quantization = torchao.checks.quantization;
           inherit (boards."1M".checks) board frames calyx-arithmetic;
@@ -141,7 +169,10 @@
           board-infer = boards."1M".checks.infer tokenizer;
           inherit (direct.checks) qparams model-memory;
           simulator = tools.graph-four-state-verifier.tests;
-        };
+        }
+        // pkgs.lib.mapAttrs' (
+          size: board: pkgs.lib.nameValuePair "board-numerics-${size}" board.checks.numerics
+        ) boards;
       }
     );
 }

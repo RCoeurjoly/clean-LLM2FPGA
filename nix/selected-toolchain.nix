@@ -3,7 +3,6 @@
   system,
   pkgs,
   pkgsLlvm21,
-  snapshot,
 }:
 let
   synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
@@ -33,9 +32,4 @@ in
   graph-four-state-verifier = synthesisPkgs.callPackage (
     recipes + /graph-four-state-verifier.nix
   ) { };
-  model-snapshot = pkgs.runCommand "graph-core-model-snapshot" { } ''
-    mkdir -p "$out"
-    cp ${snapshot}/config.json "$out/config.json"
-    cp ${snapshot}/pytorch_model.bin "$out/pytorch_model.bin"
-  '';
 }

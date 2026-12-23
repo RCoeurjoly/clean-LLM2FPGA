@@ -43,7 +43,8 @@ def freeze_buffers(program):
         owner.register_parameter(
             attribute, torch.nn.Parameter(value, requires_grad=False)
         )
-    return torch.export.export(model, program.example_inputs[0], strict=False)
+    args, kwargs = program.example_inputs
+    return torch.export.export(model, args, kwargs, strict=False)
 
 
 if __name__ == "__main__":

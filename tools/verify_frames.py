@@ -240,9 +240,13 @@ def verify_board(db, decoded, rtl, netlist, placement):
     shapes = {p["name"]: (p["total_size"], p["data_width"]) for p in ports}
     expected = {}
     total = 0
-    # The 1M compiler also emits a constant causal mask as a separate ROM.
-    mask = (83,) if shapes["mem_3"] == (32 * 64, 32) else ()
-    for i in (2, 3, *range(6, 25), *mask):
+    # The causal mask is the byte-wide constant ROM. Normalization
+    # parameters can map to distributed memory.
+    constants = json.loads((rtl / "constants.json").read_text())
+    (mask,) = (
+        int(name.removeprefix("mem_")) for name in constants if shapes[name][1] == 8
+    )
+    for i in (2, 3, *range(6, 25), mask):
         name = f"mem_{i}"
         path = rtl / "images" / (name + ".hex")
         words = [int(line, 16) for line in path.read_text().splitlines()]

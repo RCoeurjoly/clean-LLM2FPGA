@@ -192,7 +192,8 @@ class ArithmeticTests(unittest.TestCase):
                 self.check(source, [(0, 0x3F8CD1EC)], 1, 32)
 
     def test_model_rounding_to_nearest_even(self):
-        magnitudes = (0.0, 0.1, 0.5, 1.5, 2.5, 3.7, 1e20, math.inf)
+        # Adding 0.5 first would incorrectly round the FP32 neighbor below 0.5.
+        magnitudes = (0.0, 0.1, 0.5 - 2**-25, 0.5, 1.5, 2.5, 3.7, 1e20, math.inf)
         values = [signed for x in magnitudes for signed in (x, -x)]
 
         def round_even(value):

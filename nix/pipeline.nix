@@ -1,77 +1,54 @@
+# A single torch.export archive, or a set of independently exported functions
+# with a caller supplied as MLIR. The caller defines the application's ABI.
 {
   pkgs,
-  jq,
-  inputs,
   tools,
-  profile,
-  snapshot,
+  kernels,
+  caller ? null,
+  compact ? true,
 }:
 let
   inherit (pkgs) lib runCommand;
-  board = profile == "board";
-  torchao = board || profile == "torchao";
-  python = pkgs.python311.withPackages (
-    ps:
-    [
-      ps.torch
-      ps.transformers
-    ]
-    ++ lib.optional torchao (ps.callPackage ./torchao.nix { })
-  );
-  calibration = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/calibration_ids.bin";
+  python = pkgs.python311.withPackages (ps: [ ps.torch ]);
   torchMlir = tools.graph-torch-mlir;
   mlir = tools.graph-torch-mlir-sdk;
-  board1M = board && snapshot == tools.model-snapshot;
-  boardMlir = import ./board-mlir.nix {
-    inherit
-      jq
-      mlir
-      torchMlir
-      snapshot
-      ;
-  };
   driver = tools.graph-calyx-opt;
   backend = pkgs.callPackage ./float-calyx.nix { calyx = tools.graph-calyx-backend; };
   site = "${torchMlir}/${pkgs.python311.sitePackages}";
   torchPath = "${site}:${site}/torch_mlir";
-  source =
-    files:
-    lib.fileset.toSource {
-      root = ../.;
-      fileset = lib.fileset.unions files;
-    };
-  scripts = [
-    ../model/quantize.py
-  ]
-  ++ lib.optional torchao ../model/quantize_torchao.py
-  ++ lib.optional board ../model/board.py;
-  quantizer = if torchao then "${source scripts}/model/quantize_torchao.py" else ../model/quantize.py;
-  variant = lib.optionalString torchao "${profile}-";
-  kernels = [ "model" ] ++ lib.optional board "projection";
-  compile = command: lib.concatMapStringsSep "\n" command kernels;
-
+  lower = "python ${../source/toolchain/compiler/passes/torch}/lower.py";
+  compile = command: lib.concatStringsSep "\n" (lib.mapAttrsToList command kernels);
   stage =
     name: commands:
-    runCommand "tinystories-${name}" { } (
-      ''
-        mkdir "$out"
-      ''
-      + commands
-    );
+    runCommand "llm2fpga-${name}" { } ''
+      mkdir "$out"
+      ${commands}
+    '';
   pythonStage =
-    name: env: command:
-    runCommand "tinystories-${name}"
-      (
-        {
-          nativeBuildInputs = [ python ];
-        }
-        // env
-      )
-      ''
-        export HOME="$TMPDIR" OMP_NUM_THREADS=1
-        mkdir "$out"
-        ${command}
-      '';
+    name: command:
+    stage name ''
+      export HOME="$TMPDIR" OMP_NUM_THREADS=1
+      export PATH=${python}/bin:$PATH PYTHONPATH=${torchPath}
+      ${compile command}
+    '';
+
+  # Link the supplied caller only after the exports have acquired memref
+  # signatures. MLIR verifies the calls before folding the argument views.
+  link = ''
+    {
+      ${compile (
+        name: kernel: ''
+          sed -e '/^module {/d; /^}$/d; s/func.func @main(/func.func private @${kernel.symbol}(/' "$out/${name}.mlir"
+        ''
+      )}
+      cat ${caller}
+    } > linked.mlir
+    ${mlir}/bin/mlir-opt linked.mlir --pass-pipeline='builtin.module(inline,func.func(affine-loop-unroll{unroll-full-threshold=4}))' \
+      -o inlined.mlir
+    ${mlir}/bin/mlir-opt inlined.mlir --canonicalize --fold-memref-alias-ops --lower-affine \
+      --canonicalize --cse -o "$out/model.mlir"
+  '';
+
   emitCore =
     verify:
     stage "core-rtl" (
@@ -79,7 +56,7 @@ let
         library=${backend}/share/calyx
         program=${stages.futil}/model.futil
       ''
-      + lib.optionalString board ''
+      + lib.optionalString compact ''
         # Only registered, stable results may survive the loss of their operands.
         # In particular, intToFp is combinational and cannot be shared this way.
         cp -r "$library" library
@@ -91,10 +68,10 @@ let
           "$program" > shared.futil
         program=shared.futil
       ''
-      + lib.optionalString (!board) ''
-        # Give repeated loops their own Calyx state machines. A single
-        # controller for the full sequence has over 21,000 priority arms.
-        sed -E 's/^([ ]*)repeat /\1@new_fsm repeat /' "$program" > loops.futil
+      + lib.optionalString (!compact) ''
+        # Give loops their own Calyx state machines. This bounds
+        # the size of the controller for large unrolled programs.
+        sed -E 's/^([ ]*)(while|repeat) /\1@new_fsm \2 /' "$program" > loops.futil
         program=loops.futil
       ''
       + ''
@@ -108,82 +85,47 @@ let
     );
 
   stages = rec {
-    quantized =
-      pythonStage "${variant}quantized"
-        (lib.optionalAttrs torchao {
-          PYTHONPATH = source scripts;
-        })
-        (
-          if board then
-            ''ATEN_CPU_CAPABILITY=avx2 python -m model.board ${snapshot} "$out"''
-          else
-            ''python ${quantizer} ${snapshot} ${calibration} "$out/model.pt2"''
-        );
+    torch-ir = pythonStage "torch-ir" (
+      name: kernel: ''
+        python ${../model/import_torch.py} ${kernel.file} "$out/${name}.mlir"
+      ''
+    );
 
-    torch-ir =
-      pythonStage "torch-ir"
-        {
-          PYTHONPATH = torchPath;
-        }
-        (
-          compile (name: ''python ${../model/import_torch.py} ${quantized}/${name}.pt2 "$out/${name}.mlir"'')
-        );
+    linalg = pythonStage "linalg" (
+      name: _: ''
+        ${lower} linalg ${torch-ir}/${name}.mlir "$out/${name}.mlir"
+      ''
+    );
 
-    linalg = stage "linalg" (
+    loops = pythonStage "loops" (
+      name: kernel: ''
+        ${lower} loops ${linalg}/${name}.mlir "$out/${name}.mlir" \
+          ${lib.optionalString compact "--fuse"} ${lib.optionalString (kernel.strided or false) "--strided"}
+      ''
+    );
+
+    arithmetic = stage "arithmetic" (
       compile (
-        name:
-        if board1M && name == "model" then
-          boardMlir.lower1M "${torch-ir}/model.mlir"
-        else
-          ''
-            ${torchMlir}/bin/torch-mlir-opt ${torch-ir}/${name}.mlir \
-              --torchdynamo-export-to-torch-backend-pipeline \
-              --torch-backend-to-linalg-on-tensors-backend-pipeline \
-              --canonicalize -o "$out/${name}.mlir"
-          ''
+        name: _: ''
+          ${driver}/bin/llm2fpga-calyx-opt ${loops}/${name}.mlir \
+            --prepare-calyx-math --prepare-calyx-arithmetic -o prepared.mlir
+          ${mlir}/bin/mlir-opt prepared.mlir --arith-expand \
+            ${lib.optionalString compact "--int-range-optimizations"} \
+            --canonicalize --cse -o "$out/${name}.mlir"
+        ''
       )
-      + lib.optionalString board boardMlir.cache
+      + lib.optionalString (caller != null) link
     );
 
-    loops = stage "loops" (
-      compile (name: ''
-        ${mlir}/bin/mlir-opt ${linalg}/${name}.mlir \
-          ${lib.optionalString board "--linalg-generalize-named-ops --linalg-fuse-elementwise-ops --canonicalize --cse"} \
-          --empty-tensor-to-alloc-tensor \
-          --one-shot-bufferize="bufferize-function-boundaries \
-            function-boundary-type-conversion=${
-              if board && name == "model" then "fully-dynamic-layout-map" else "identity-layout-map"
-            }" \
-          --buffer-results-to-out-params="modify-public-functions hoist-static-allocs" \
-          --convert-bufferization-to-memref --mlir-print-op-generic -o buffers.mlir
-        # Expand copies while the module still contains Linalg. The reference
-        # backend turns each copy into a generic identity map.
-        ${torchMlir}/bin/torch-mlir-opt buffers.mlir --allow-unregistered-dialect \
-          --refback-munge-memref-copy --mlir-print-op-generic -o copies.mlir
-        ${mlir}/bin/mlir-opt copies.mlir \
-          --convert-linalg-to-loops --fold-memref-alias-ops --lower-affine \
-          --canonicalize --cse ${lib.optionalString board1M "--math-expand-ops=ops=fpowi"} \
-          -o "$out/${name}.mlir"
-      '')
-    );
-
-    arithmetic = stage "${variant}arithmetic" (
-      compile (name: ''
-        ${driver}/bin/llm2fpga-calyx-opt ${loops}/${name}.mlir \
-          ${
-            lib.optionalString (!board1M) "--prepare-calyx-math"
-          } --prepare-calyx-arithmetic -o prepared.mlir
-        ${mlir}/bin/mlir-opt prepared.mlir --arith-expand \
-          ${lib.optionalString board "--int-range-optimizations"} \
-          --canonicalize --cse -o "$out/${name}.mlir"
-      '')
-      + lib.optionalString board boardMlir.schedule
-    );
-
+    # Calyx requires while loops for loop-carried reduction results.
     flat = stage "flat" ''
-      # Calyx can share its unsigned divider for provably nonnegative indices.
-      ${mlir}/bin/mlir-opt ${arithmetic}/model.mlir --arith-unsigned-when-equivalent \
-        ${lib.optionalString board "--scf-for-to-while"} -o loops.mlir
+      # Calyx external memories must belong to the entry point. Hoist
+      # static scratch buffers before turning loops into components.
+      # Share the unsigned divider for provably nonnegative indices.
+      ${mlir}/bin/mlir-opt ${arithmetic}/model.mlir \
+        --buffer-loop-hoisting --loop-invariant-code-motion --canonicalize --cse \
+        --arith-unsigned-when-equivalent \
+        --scf-for-to-while -o loops.mlir
       ${driver}/bin/llm2fpga-calyx-opt loops.mlir --flatten-memref --canonicalize -o "$out/model.mlir"
     '';
 
@@ -199,65 +141,15 @@ let
       ${tools.graph-circt}/bin/circt-translate ${calyx}/model.mlir \
         --export-calyx -o "$out/model.futil"
     '';
-    interface = runCommand "tinystories-interface.json" { } ''
+    interface = runCommand "llm2fpga-interface.json" { } ''
       ${tools.graph-calyx-backend}/bin/yxi -l ${backend}/share/calyx ${futil}/model.futil > "$out"
     '';
 
     core-rtl = emitCore false;
 
-    rtl = import ./calyx-rtl.nix {
-      inherit
-        pkgs
-        jq
-        interface
-        variant
-        ;
-      io = tools.graph-calyx-backend;
-      core = core-rtl;
-      memories = "${calyx}/memories.json";
-      weights = if board then "${quantized}/weights.json" else null;
-    };
   };
-  # Both the standalone report and its checks read the same Calyx layout.
-  memoryScripts = [
-    ../tools/board_fit.py
-    ../tools/board_memory.py
-  ];
-  memory = runCommand "tinystories-board-memory.json" { PYTHONPATH = source memoryScripts; } ''
-    ${python}/bin/python -m tools.board_memory ${snapshot}/config.json \
-      ${stages.interface} > "$out"
-  '';
 in
 {
-  stages =
-    stages
-    // (
-      if board then
-        { inherit memory; }
-      else
-        import ./synthesis.nix {
-          inherit runCommand;
-          inherit (stages) rtl;
-          yosys = tools.graph-yosys;
-        }
-    );
-  checks = import ./checks.nix {
-    checkedCore = emitCore true;
-    inherit
-      pkgs
-      jq
-      tools
-      python
-      source
-      scripts
-      memoryScripts
-      calibration
-      torchao
-      variant
-      torchPath
-      backend
-      snapshot
-      stages
-      ;
-  };
+  inherit stages backend torchPath;
+  checkedCore = emitCore true;
 }

@@ -58,7 +58,7 @@ let
     let
       src = source vectors;
     in
-    pkgs.runCommand "tinystories-1m-board-reference.json"
+    pkgs.runCommand "tinystories-board-reference.json"
       (
         modelEnv
         // {
@@ -70,9 +70,51 @@ let
         export HOME="$TMPDIR" OMP_NUM_THREADS=1
         ${python}/bin/python ${src}/tests/board_vectors.py > "$out"
       '';
+  replay =
+    extra:
+    check "tinystories-board-replay" "test_board_exact" (vectors ++ [ ../tests/mlir_runner.py ]) (
+      src:
+      modelEnv
+      // {
+        ATEN_CPU_CAPABILITY = "avx2";
+        BOARD_MODEL = stages.quantized;
+        PYTHONPATH = "${src}:${torchPath}";
+        BOARD_LOOPS = "${stages.loops}/model.mlir";
+        BOARD_FLAT = "${stages.flat}/model.mlir";
+        MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
+      }
+      // extra
+    );
 in
 {
   inherit reference;
+  # Exercise the public compiler with exports unrelated to any application.
+  pipeline =
+    compile: name:
+    let
+      src = source [
+        ../tests/test_pipeline.py
+        ../tests/mlir_runner.py
+      ];
+      env = {
+        nativeBuildInputs = [ python ];
+        ATEN_CPU_CAPABILITY = "avx2";
+        PYTHONPATH = torchPath;
+        MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
+      };
+      archive = pkgs.runCommand "${name}.pt2" env ''
+        export HOME="$TMPDIR"
+        python ${src}/tests/test_pipeline.py ${name} "$out"
+      '';
+      result = compile archive;
+    in
+    pkgs.runCommand "pipeline-${name}" env ''
+      export HOME="$TMPDIR"
+      python ${src}/tests/test_pipeline.py ${name} ${result.flat}/model.mlir
+      test -s ${result.core-rtl}/core.sv
+      touch "$out"
+    '';
+
   verify = pkgs.writeShellScriptBin "board-verify" ''
     export PYTHONPATH=${source host} BOARD_REFERENCE=${reference}
     exec ${pkgs.python311.withPackages (ps: [ ps.tokenizers ])}/bin/python -P -m tools.verify_board "$@"
@@ -93,9 +135,9 @@ in
 
   # Prove the generated kernel's side of the memory protocol. Address and
   # data ports may be undefined when the corresponding bank is disabled.
-  ports = pkgs.runCommand "tinystories-1m-board-ports" { nativeBuildInputs = [ jq.bin ]; } ''
+  ports = pkgs.runCommand "tinystories-board-ports" { nativeBuildInputs = [ jq.bin ]; } ''
     # The final LayerNorm and causal mask are constants in the exported block.
-    readonly_ports=$(jq -er 'keys + ["mem_81","mem_82","mem_83"] |
+    readonly_ports=$(jq -er --slurpfile constants ${stages.rtl}/constants.json 'keys + $constants[0] |
       map("-prove \(.)_write_en 0") | join(" ")' \
       ${stages.quantized}/weights.json)
     clocks=$(jq -er '.memories | map("-prove \(.name)_clk clk -prove \(.name)_reset reset") | join(" ")' \
@@ -137,31 +179,26 @@ in
       hierarchy -top checks
       opt -fast
     EOF
-    # Propagate narrow counts up the 1,196-input population-count tree.
+    # Check that every guard from the verified Calyx output reached SAT.
+    guards=$(grep -c '\$fatal(2, "Multiple assignment to port' ${checkedCore}/core.sv)
+    test "$guards" -gt 0
     printf 'wreduce; opt_clean\n%.0s' {1..12} >> ports.ys
-    echo 'select -assert-count 228 t:$assert; sat -verify -prove-asserts' >> ports.ys
+    echo "select -assert-count $guards"' t:$assert; sat -verify -prove-asserts' >> ports.ys
     ulimit -s 65536
     ${simulator.YOSYS} -Q -q -l "$out" -s ports.ys
   '';
 
-  exact =
-    check "tinystories-1m-board-exact" "test_board_exact" (vectors ++ [ ../tests/mlir_runner.py ])
-      (
-        src:
-        boardEnv
-        // {
-          PYTHONPATH = "${src}:${torchPath}";
-          BOARD_LOOPS = "${stages.loops}/model.mlir";
-          BOARD_FLAT = "${stages.flat}/model.mlir";
-          BOARD_REFERENCE = reference;
-          MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
-        }
-      );
+  # No synthesis or RTL dependency. Even oversized inputs must agree with PyTorch.
+  numerics = replay { };
+  exact = replay {
+    BOARD_IMAGES = "${stages.rtl}/images";
+    BOARD_REFERENCE = reference;
+  };
 
-  finite = pkgs.runCommand "tinystories-1m-board-math.mlir" { } ''
+  finite = pkgs.runCommand "tinystories-board-math.mlir" { } ''
     set -o pipefail
     opt=${tools.graph-torch-mlir-sdk}/bin/mlir-opt
-    cat ${../source/board/sleef.mlir} ${../tests/cases/board-math.mlir} \
+    cat ${../source/toolchain/compiler/passes/torch/sleef.mlir} ${../tests/cases/board-math.mlir} \
       | "$opt" --inline --canonicalize --cse \
       | ${tools.graph-calyx-opt}/bin/llm2fpga-calyx-opt --prepare-calyx-arithmetic \
       | "$opt" --arith-expand --int-range-optimizations --canonicalize --cse \
@@ -204,7 +241,7 @@ in
     simulator
     // {
       ATEN_CPU_CAPABILITY = "avx2";
-      SLEEF_MLIR = ../source/board/sleef.mlir;
+      SLEEF_MLIR = ../source/toolchain/compiler/passes/torch/sleef.mlir;
       TORCH_OPT = "${tools.graph-torch-mlir}/bin/torch-mlir-opt";
       MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
       CALYX_OPT = "${tools.graph-calyx-opt}/bin/llm2fpga-calyx-opt";

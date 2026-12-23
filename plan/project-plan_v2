@@ -274,7 +274,7 @@ Compare FPGA output to reference (exact or tolerance-based).
 - Reference output, Comparison report, Short demonstration write-up.
 
 ## Scaling and resource usage analysis
-Goal: evaluate how resource usage and pipeline robustness change across the published TinyStories model family (1M/3M/8M/28M/33M, excluding 1Layer-21M). https://huggingface.co/datasets/roneneldan/TinyStories
+Goal: evaluate how resource usage and pipeline robustness change across the published TinyStories model family (1M/3M/8M/28M/33M). https://huggingface.co/datasets/roneneldan/TinyStories
 
 No new model architectures are introduced.
 

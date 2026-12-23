@@ -18,6 +18,12 @@ The [review notes](../maintainability/README.md#1m-numerical-correctness-and-com
 identify the local compiler changes, the upstream alternatives tested and
 the [source counts](../maintainability/README.md#measuring-the-review-size).
 
+For the standalone compiler and its PyTorch export interface, see
+[Compile a PyTorch export to RTL](compiler.md). The placement, timing and
+hardware measurements below describe the recorded bitstreams. Changes to
+the compiler require a fresh implementation run to establish those results
+for a new bitstream.
+
 ## 1M correctness contract
 
 The reference is [`load_board_model`](../model/board.py), before export
@@ -62,14 +68,15 @@ therefore follow a different history.
 
 The original lowering already differed in 43 of 64 hidden values at the
 first block on the first input. Matching just the first four winners would
-have missed the problem. The [MLIR reductions](../source/board/reductions.mlir)
+have missed the problem. The [MLIR reductions](../source/toolchain/compiler/passes/torch/reductions.py)
 follow ATen's [eight-lane moments](https://github.com/pytorch/pytorch/blob/v2.9.1/aten/src/ATen/native/cpu/moments_utils.h),
 [layer normalization](https://github.com/pytorch/pytorch/blob/v2.9.1/aten/src/ATen/native/cpu/layer_norm_kernel.cpp)
 and [softmax](https://github.com/pytorch/pytorch/blob/v2.9.1/aten/src/ATen/native/cpu/SoftMaxKernel.cpp)
-in their FP32 operation order. [Exponential and hyperbolic tangent](../source/board/sleef.mlir)
+in their FP32 operation order. [Exponential and hyperbolic tangent](../source/toolchain/compiler/passes/torch/sleef.mlir)
 implement the relevant scalar lanes of the pinned [SLEEF kernels](https://github.com/shibatch/sleef/blob/5a1d179df9cf652951b59010a2d2075372d67f68/src/libm/sleefsimdsp.c)
-for attention and GELU. This specialization is for 1M. Changing PyTorch,
-the CPU dispatch path or the shapes requires checking the numerical contract again.
+for attention and GELU. The same passes handle all exports. They select
+rewrites from operation types, tensor shapes and attributes. Changing
+PyTorch or its CPU dispatch path requires rechecking the numerical contract.
 
 ### Which changes affected the predictions?
 
@@ -135,15 +142,14 @@ nix build .#tinystories-3M-board-bitstream
 nix build .#tinystories-8M-board-bitstream
 nix build .#tinystories-28M-board-bitstream
 nix build .#tinystories-33M-board-bitstream
-nix build .#tinystories-1Layer-21M-board-bitstream
 ```
 
 Each target uses the same PyTorch → MLIR → Calyx → Yosys → OpenXC7
 pipeline, on-chip storage and device limits. Only 1M fits this board.
-A failed fit stops the bitstream build. The table shows logical memory
-allocations from the generated Calyx programs, before synthesis and packing.
-Larger checkpoints retain their earlier measurements and lowering.
-All six models use 16 attention heads.
+A failed fit stops the bitstream build. The table records the earlier Calyx
+allocations before synthesis and packing. Rebuild the memory reports below
+for current allocations after changes to lowering.
+All five models use 16 attention heads.
 
 | Checkpoint | Layers | Width | Vocabulary (MiB) | Total (MiB) | Total / device BRAM |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -152,9 +158,8 @@ All six models use 16 attention heads.
 | [8M](https://huggingface.co/roneneldan/TinyStories-8M/blob/main/config.json) | 8 | 256 | 13.803 | 20.595 | 4.91× |
 | [28M](https://huggingface.co/roneneldan/TinyStories-28M/blob/main/config.json) | 8 | 512 | 27.607 | 53.189 | 12.67× |
 | [33M](https://huggingface.co/roneneldan/TinyStories-33M/blob/main/config.json) | 4 | 768 | 41.410 | 69.807 | 16.63× |
-| [1Layer-21M](https://huggingface.co/roneneldan/TinyStories-1Layer-21M/blob/main/config.json) | 1 | 1,024 | 55.214 | 68.102 | 16.23× |
 
-For comparison without placement or RTL simulation, build the six JSON
+For comparison without placement or RTL simulation, build the five JSON
 reports together, or pick a single size and stage.
 
 ```sh
@@ -163,14 +168,15 @@ cat result-tinystories-memory/3M.json
 nix build .#tinystories-3M-board-memory
 nix build .#tinystories-3M-board-rtl
 nix build -L .#tinystories-3M-board-check
+nix build -L --no-link .#tinystories-{1M,3M,8M,28M,33M}-board-numerics
 ```
 
 The memory report breaks down vocabulary, positional embeddings, decoder
-parameters, key/value cache, scratch space and host buffers. The CPU check
+parameters, key/value cache, scratch space and host buffers. The export check
 compares the exported decoder and row projection against the corresponding
 tied PyTorch model. It also reads the memory images that Yosys will load
 and checks every vocabulary code, scale, position embedding and decoder
-parameter against the selected export. For all six sizes the logits matched
+parameter against the selected export. For all five sizes the logits matched
 exactly at every position of a 32-token input, including IDs 50,256 and 0. All
 `tinystories-<size>-board-*` targets use that size's
 weights and geometry. The short `board-*` names retain the 1M defaults.
@@ -199,7 +205,7 @@ includes four LUTs per RAM32M. The BRAM budget is 1,910 units of 18 Kib each.
 | 28M | 12,110 | 61 | 24,281 | 79,019 | 4,958 |
 | 33M | 15,870 | 102 | 31,842 | 92,742 | 5,055 |
 
-The CPU check also measures the effect of replacing the input embedding
+The export check also measures the effect of replacing the input embedding
 with the dequantized INT8 head. On six 32-token calibration windows, the
 two PyTorch models saw identical histories. These numbers measure the
 embedding change separately from hardware arithmetic.
@@ -211,7 +217,6 @@ embedding change separately from hardware arithmetic.
 | 8M | 187 / 192 | 0.099938 |
 | 28M | 184 / 192 | 0.105198 |
 | 33M | 177 / 192 | 0.116823 |
-| 1Layer-21M | 185 / 192 | 0.098282 |
 
 ## Corrected 1M results
 
@@ -427,7 +432,8 @@ image.
 | `board-reference` | Fixed 1M histories with tied INT8, original TorchAO and FP32 expected IDs |
 | `board-check` | Export, memory allocation, image contents and device limit checks |
 | `board-flat` | Scheduled MLIR with one-dimensional memory accesses, ready for Calyx |
-| `board-exact` | Executable block and flattened model checked against PyTorch, with zero tolerance |
+| `board-numerics` | Executable block and flattened model checked against PyTorch using the packed export |
+| `board-exact` | Same numerical checks using the converted vocabulary image, plus constant and zero-initialization checks |
 | `board-ports` | Yosys SAT proofs of the memory controls and Calyx assignment checks |
 | `board-sweep` | Extended CPU check of the math kernels, all first-token IDs and 69 additional full contexts |
 | `board-interface` | Calyx YXI description of the external memory ports |
@@ -436,7 +442,7 @@ image.
 | `board-netlist` | Xilinx cell mapping, structural checks and compressed JSON netlist |
 | `board-fit` | Pre-placement resource counts and limits |
 | `board-route` | OpenXC7 placement, routing, timing log and compressed FASM |
-| `board-bitstream` | `tinystories.bit`, SHA-256, resource, placement, timing and decoded frame reports, plus `reference.json` for 1M |
+| `board-bitstream` | `tinystories.bit`, SHA-256, resource, placement, timing and decoded frame reports, plus `reference.json` |
 
 The `direct-*` and `torchao-*` profiles continue to return full logit tensors.
 The default package remains `direct-netlist`. Their [RTL comparison](rtl-comparison.md)
@@ -472,7 +478,7 @@ because Calyx allocates these globals internally.
    attention in this window. A fresh request at position zero makes older
    cache rows invisible, including any uninitialized values.
 2. [Torch-MLIR and MLIR](../nix/pipeline.nix) lower both exports. A
-   [Transform dialect sequence](../source/board/transforms.mlir) materializes each
+   [Linalg rewrite](../source/toolchain/compiler/passes/torch/lower.py) materializes each
    quantized activation once so weight casts can fuse into dot products.
    Torch-MLIR expands buffer copies into Linalg operations before MLIR
    generates loops and folds memory views.
@@ -518,26 +524,31 @@ number of distinct occupied tiles.
 
 ## What verification covers
 
-The [exact check](../tests/test_board_exact.py) runs the bufferized decoder
-and the flattened input to Calyx through MLIR's LLVM execution engine. It compares
+Every checkpoint has a [numerical replay](../tests/test_board_exact.py).
+The `board-numerics` target uses the packed vocabulary in `weights.json`
+and runs independently of RTL generation, device fit and placement.
+The `board-exact` target reads the converted 36-bit vocabulary image and
+checks the other constant and zero-initialized images. Every bitstream
+requires this second replay, the export check and the RTL proofs.
+
+Both replays run the bufferized decoder
+and the flattened input to Calyx through MLIR's LLVM execution engine. They compare
 hidden values, keys, values, activation codes and scales with the exported
 block. For the flattened step, a test-only store captures every logit before
-argmax. The 226 positions matched all 11,358,082 FP32 bit patterns, new cache
-rows and winners. This includes the sign of zero. The test reuses stale
-cache storage across windows and reads the packed 36-bit vocabulary file.
-The tests also check the final LayerNorm parameters, causal mask and
-zero-initialized RAM images separately. The two LayerNorm parameters
-and the mask are constants in MLIR and files in RTL.
+argmax. For each of the five checkpoints, the numerical replay matched all
+11,358,082 FP32 bit patterns, new cache rows and winners over 226 positions.
+This includes the sign of zero. The test reuses stale cache storage across
+windows. Failure messages identify the stage, input position and token.
 
 Run `nix build -L .#board-sweep --no-link` for broader coverage. It repeats
 the fixed tests, adds four constant contexts, one alternating context and
 64 seeded random contexts, then checks each of the 50,257 IDs at position
 zero. It also checks the prepared [math kernels](../tests/cases/board-math.mlir)
-over the finite FP32 domains described above. The normal flake checks and
-1M bitstream build require the fixed suite, the Icarus arithmetic tests
+over the finite FP32 domains described above. The flake checks and
+each bitstream build require the fixed suite, the Icarus arithmetic tests
 and the memory port proofs.
 
-The extended run on the final flattened MLIR matched 2,648,091,587 FP32
+The extended run on the previously deployed 1M design matched 2,648,091,587 FP32
 logits at 52,691 positions, including all new cache rows and winners.
 The suite took 4,668 seconds. Exhausting the first-token IDs still
 leaves most multi-token histories untested.
@@ -566,9 +577,12 @@ The same check asks Calyx to emit its native verification conditions
 on the 1M design. Each `$onehot0` requires that at most one assignment
 drives a port at a time. Slang cannot elaborate the generated `$fatal`,
 so the test replaces that failure action with `assert (0)` and keeps the
-condition intact. Yosys isolates the logic feeding all 228 assertions
-and checks it for arbitrary Boolean inputs and register values. All 228
-passed. Duplicating a live guard in the first assertion produced a
+condition intact. The proof checks that every generated guard reaches
+Yosys SAT, which checks each guard for arbitrary Boolean inputs and
+register values. All 229 guards passed on the current 1M design.
+
+On the previously deployed design, duplicating a live guard in the
+first assertion produced a
 counterexample. Removing just the check blocks and comparing the
 preprocessed modules confirmed that all 92 bodies matched the synthesis
 build, ignoring Verilator lint directives.

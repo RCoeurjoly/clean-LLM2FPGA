@@ -3,7 +3,7 @@
   tools,
   openxc7,
   rtl,
-  validation ? null,
+  validation,
 }:
 let
   part = "xc7k480tffg1156-2";
@@ -142,14 +142,12 @@ rec {
       ''
         set -o pipefail
         mkdir "$out"
-        ${pkgs.lib.optionalString (validation != null) ''
-          # Require the numerical checks and the generated RTL interface proofs.
-          test -e ${validation.board}
-          test -e ${validation.exact}
-          test -e ${validation.calyx-arithmetic}
-          test -e ${validation.ports}
-          cp ${validation.reference} "$out/reference.json"
-        ''}
+        # Every deployable image must pass the same numerical and RTL checks.
+        test -e ${validation.board}
+        test -e ${validation.exact}
+        test -e ${validation.calyx-arithmetic}
+        test -e ${validation.ports}
+        cp ${validation.reference} "$out/reference.json"
         cp ${route}/{fit.json,nextpnr.log,placement.json} "$out/"
         # Require a conflict-free router2 result and the final router1 check.
         # Only the clock report after routing is a post-route estimate.
