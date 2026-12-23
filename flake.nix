@@ -8,13 +8,8 @@
     nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     openxc7 = {
-      url = "github:RCoeurjoly/toolchain-nix/aebe5a3cf24ddd84818fb9a96daa96b8b76c796b";
+      url = "github:openXC7/toolchain-nix";
       inputs.flake-utils.follows = "flake-utils";
-    };
-    # Just the Kintex router fixes from the last board toolchain.
-    kintex-patches = {
-      url = "github:RCoeurjoly/clean-LLM2FPGA/01194deda5e2fe6b4c3a05038531bff6900c6bac";
-      flake = false;
     };
     # The packaging flake selects the matching CIRCT and LLVM sources.
     graph-circt-nix = {
@@ -76,7 +71,11 @@
           };
         direct = pipeline "direct" model-snapshot;
         torchao = pipeline "torchao" model-snapshot;
-        openxc7 = import ./nix/openxc7.nix { inherit inputs pkgs system; };
+        openxc7 = {
+          openxc7-nextpnr = inputs.openxc7.packages.${system}.nextpnr;
+          openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7;
+          openxc7-prjxray = import ./nix/prjxray.nix { inherit pkgs; };
+        };
         tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
         boards = builtins.mapAttrs (
           _: snapshot:

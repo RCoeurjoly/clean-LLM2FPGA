@@ -24,6 +24,15 @@ hardware measurements below describe the recorded bitstreams. Changes to
 the compiler require a fresh implementation run to establish those results
 for a new bitstream.
 
+**Upstream OpenXC7 compatibility.** The [current flake](../flake.nix)
+uses upstream nextpnr with Python support disabled. The
+[board route](../nix/board.nix) still requires `--pre-place` to pair RAMB18
+blocks and `--post-route` to write `placement.json` for verification.
+These options are unavailable in that build. The placement script also
+expects `site/bel` names, while Himbaechel uses `tile/site.bel` internally.
+The routing and bitstream targets need these issues addressed before
+the recorded hardware results can be reproduced.
+
 ## 1M correctness contract
 
 The reference is [`load_board_model`](../model/board.py), before export
@@ -505,9 +514,10 @@ because Calyx allocates these globals internally.
    [YPCB pin assignments](../rtl/ypcb.xdc). The oscillator on AA28 is 50 MHz.
    The MMCM drives a 10 MHz inference clock. The three LEDs on P30, M30 and
    N30 indicate clock lock, busy and a nonempty context respectively.
-   The [pinned router](../nix/openxc7.nix) uses this repository's earlier
-   Kintex toolchain fixes. In particular RAMB36 reads of width nine need
-   the odd-width mode feature in addition to the two half-block widths.
+   The recorded build used a patched router. The upstream
+   [FASM writer](https://github.com/openXC7/nextpnr/blob/12b4fb47e13de471fe434ef957baebbf2c090545/himbaechel/uarch/xilinx/fasm.cc#L2744-L2762)
+   now emits the RAMB36 mode bit required for 9-bit reads in addition
+   to the two half-block widths.
    Yosys maps arithmetic to LUTs and offers the 32-deep distributed RAM
    option for shallow scratchpads. This leaves space for the key/value
    cache and avoids unsupported single-port LUTRAM primitives.

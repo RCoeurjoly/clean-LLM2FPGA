@@ -127,23 +127,6 @@
         "type": "github"
       }
     },
-    "kintex-patches": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1793274512,
-        "narHash": "sha256-dWS/wrMaYOkcicTAe4skSrI1YOhdCdRMGt9E8UTUchk=",
-        "owner": "RCoeurjoly",
-        "repo": "clean-LLM2FPGA",
-        "rev": "01194deda5e2fe6b4c3a05038531bff6900c6bac",
-        "type": "github"
-      },
-      "original": {
-        "owner": "RCoeurjoly",
-        "repo": "clean-LLM2FPGA",
-        "rev": "01194deda5e2fe6b4c3a05038531bff6900c6bac",
-        "type": "github"
-      }
-    },
     "llvm-submodule-src": {
       "flake": false,
       "locked": {
@@ -211,12 +194,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1725634671,
-        "narHash": "sha256-v3rIhsJBOMLR8e/RNWxr828tB+WywYIoajrZKFM+0Gg=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "574d1eac1c200690e27b8eb4e24887f8df7ac27c",
-        "type": "github"
+        "lastModified": 1784497964,
+        "narHash": "sha256-WhdsTtaih3DgTPP/PX023b36UNQyMzEoi6GkPyGx0y4=",
+        "rev": "241313f4e8e508cb9b13278c2b0fa25b9ca27163",
+        "type": "tarball",
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1037713.241313f4e8e5/nixexprs.tar.xz"
       },
       "original": {
         "id": "nixpkgs",
@@ -232,17 +214,16 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1773160997,
-        "narHash": "sha256-TkqLbtg/KU3Jn9ptgvxUiW9brya7Hf+qo3vX2OgM1AI=",
-        "owner": "RCoeurjoly",
+        "lastModified": 1796609608,
+        "narHash": "sha256-Q4apxLqH11svDe26CGuhb5zJ+v4sB7e73jFD5FXfNuQ=",
+        "owner": "openXC7",
         "repo": "toolchain-nix",
-        "rev": "aebe5a3cf24ddd84818fb9a96daa96b8b76c796b",
+        "rev": "4d553f85479ca7da47dd46194a992a35a83df425",
         "type": "github"
       },
       "original": {
-        "owner": "RCoeurjoly",
+        "owner": "openXC7",
         "repo": "toolchain-nix",
-        "rev": "aebe5a3cf24ddd84818fb9a96daa96b8b76c796b",
         "type": "github"
       }
     },
@@ -252,7 +233,6 @@
         "flake-utils": "flake-utils",
         "graph-circt-nix": "graph-circt-nix",
         "kev-gpt-src": "kev-gpt-src",
-        "kintex-patches": "kintex-patches",
         "nixpkgs": "nixpkgs",
         "nixpkgs-llvm21": "nixpkgs-llvm21",
         "nixpkgs-synthesis": "nixpkgs-synthesis",
