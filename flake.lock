@@ -16,21 +16,27 @@
         "type": "github"
       }
     },
-    "circt-src": {
-      "flake": false,
+    "circt-nix": {
+      "inputs": {
+        "flake-compat": "flake-compat",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "slang-src": "slang-src"
+      },
       "locked": {
-        "lastModified": 1774994140,
-        "narHash": "sha256-5Yh4+sG9hcax83EGfgxliBfZZt3uYN3L3SVTfTPtrxQ=",
-        "owner": "llvm",
-        "repo": "circt",
-        "rev": "5dc62fe46c9dbf8936f4f706083301e7503715eb",
-        "type": "github"
+        "lastModified": 1797617926,
+        "narHash": "sha256-CNt0CD5Cff7IFDo+9GC5cf8CRKnUd8sZdo2HexUz/3g=",
+        "ref": "main",
+        "rev": "6ccbffdc3065f51afe0e698c6d224e0ec089b3fa",
+        "revCount": 1781,
+        "type": "git",
+        "url": "https://github.com/dtzSiFive/circt-nix"
       },
       "original": {
-        "owner": "llvm",
-        "ref": "firtool-1.144.0",
-        "repo": "circt",
-        "type": "github"
+        "ref": "main",
+        "type": "git",
+        "url": "https://github.com/dtzSiFive/circt-nix"
       }
     },
     "flake-compat": {
@@ -64,83 +70,6 @@
       "original": {
         "owner": "numtide",
         "repo": "flake-utils",
-        "type": "github"
-      }
-    },
-    "flake-utils_2": {
-      "inputs": {
-        "systems": "systems_2"
-      },
-      "locked": {
-        "lastModified": 1731533236,
-        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "type": "github"
-      }
-    },
-    "graph-circt-nix": {
-      "inputs": {
-        "circt-src": "circt-src",
-        "flake-compat": "flake-compat",
-        "flake-utils": "flake-utils_2",
-        "llvm-submodule-src": "llvm-submodule-src",
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "slang-src": "slang-src"
-      },
-      "locked": {
-        "lastModified": 1775056957,
-        "narHash": "sha256-x10gkH2LuvToTpy1k+i5mrcmf+I7+QyYXj4DB4OFhKc=",
-        "ref": "refs/heads/main",
-        "rev": "305a7a3e8bf95e3770db5391ed0f3e9a6a0078c2",
-        "revCount": 1734,
-        "type": "git",
-        "url": "https://github.com/dtzSiFive/circt-nix"
-      },
-      "original": {
-        "ref": "main",
-        "type": "git",
-        "url": "https://github.com/dtzSiFive/circt-nix"
-      }
-    },
-    "kev-gpt-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1786979102,
-        "narHash": "sha256-QJjz85zruYzzqBLQzwZldVAOTWk1eUFvKiurCzyoHjU=",
-        "owner": "RCoeurjoly",
-        "repo": "kev-gpt",
-        "rev": "df1fc45b2ffcb26fddc19cfd57621e7eedf6153f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "RCoeurjoly",
-        "repo": "kev-gpt",
-        "type": "github"
-      }
-    },
-    "llvm-submodule-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1773296919,
-        "narHash": "sha256-LLBh1Ndj6y8cOjGFcBTeM1x3VOVatok4jjayQnfbijM=",
-        "owner": "llvm",
-        "repo": "llvm-project",
-        "rev": "7cb3005ba22899b8ab7efe4fe43cba09cb7e12d4",
-        "type": "github"
-      },
-      "original": {
-        "owner": "llvm",
-        "repo": "llvm-project",
-        "rev": "7cb3005ba22899b8ab7efe4fe43cba09cb7e12d4",
         "type": "github"
       }
     },
@@ -230,9 +159,8 @@
     "root": {
       "inputs": {
         "calyx-src": "calyx-src",
+        "circt-nix": "circt-nix",
         "flake-utils": "flake-utils",
-        "graph-circt-nix": "graph-circt-nix",
-        "kev-gpt-src": "kev-gpt-src",
         "nixpkgs": "nixpkgs",
         "nixpkgs-llvm21": "nixpkgs-llvm21",
         "nixpkgs-synthesis": "nixpkgs-synthesis",
@@ -242,17 +170,17 @@
     "slang-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1768519121,
-        "narHash": "sha256-rw+DztENuY+DiAhQR2oNN/dQJzrcP5neF3LoWnqri+c=",
+        "lastModified": 1781906659,
+        "narHash": "sha256-tKse5rV5kHZmCOb8Zb8k4bOw4wN3pDfY5exdpva57bU=",
         "owner": "MikePopoloski",
         "repo": "slang",
-        "rev": "ace09c5d7c9f4e28eed654d2f353c6dc792ebf67",
+        "rev": "44dc55f99b9c64971893013e7931e643fbedcf23",
         "type": "github"
       },
       "original": {
         "owner": "MikePopoloski",
-        "ref": "v10.0",
         "repo": "slang",
+        "rev": "44dc55f99b9c64971893013e7931e643fbedcf23",
         "type": "github"
       }
     },
@@ -263,21 +191,6 @@
         "owner": "nix-systems",
         "repo": "default",
         "rev": "d36eeed142f88b5a636f2e3856a53c61654cf29b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-systems",
-        "repo": "default",
-        "type": "github"
-      }
-    },
-    "systems_2": {
-      "locked": {
-        "lastModified": 1681028828,
-        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
-        "owner": "nix-systems",
-        "repo": "default",
-        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
         "type": "github"
       },
       "original": {
