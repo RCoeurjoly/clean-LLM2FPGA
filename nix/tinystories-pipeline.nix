@@ -55,14 +55,14 @@ let
 
   # The incremental application supplies its own typed entry point and
   # parameter banks. Neither checkpoint metadata nor token I/O enter passes.
-  step = runCommand "tinystories-step.mlir" { } ''
-    read -r width layers < <(${jq}/bin/jq -r '[.hidden_size, .num_layers] | @tsv' ${snapshot}/config.json)
-    test "$layers" -gt 0
-    test "$width" -ge 32
-    test $((width % 4)) -eq 0
-    sed -e "s/@W@/$width/g;s/@F@/$((4 * width))/g;s/@N@/$((width / 4))/g;s/@L@/$layers/g" \
-      ${../source/board/step.mlir} > "$out"
-  '';
+  # step = runCommand "tinystories-step.mlir" { } ''
+  #   read -r width layers < <(${jq}/bin/jq -r '[.hidden_size, .num_layers] | @tsv' ${snapshot}/config.json)
+  #   test "$layers" -gt 0
+  #   test "$width" -ge 32
+  #   test $((width % 4)) -eq 0
+  #   sed -e "s/@W@/$width/g;s/@F@/$((4 * width))/g;s/@N@/$((width / 4))/g;s/@L@/$layers/g" \
+  #     ${../source/board/step.mlir} > "$out"
+  # '';
   compiler = import ./pipeline.nix {
     inherit pkgs tools;
     kernels = {
