@@ -36,11 +36,6 @@ let
   # signatures. MLIR verifies the calls before folding the argument views.
   link = ''
     {
-      ${compile (
-        name: kernel: ''
-          sed -e '/^module {/d; /^}$/d; s/func.func @main(/func.func private @${kernel.symbol}(/' "$out/${name}.mlir"
-        ''
-      )}
       cat ${caller}
     } > linked.mlir
     ${mlir}/bin/mlir-opt linked.mlir --pass-pipeline='builtin.module(inline,func.func(affine-loop-unroll{unroll-full-threshold=4}))' \
@@ -62,16 +57,11 @@ let
         cp -r "$library" library
         library="$PWD/library"
         chmod -R u+w "$library/primitives/float"
-        sed -i -E 's/(primitive std_[[:alnum:]]+)\[/\1<"state_share"=1>[/; s/^( +)(out|exceptionFlags):/\1@stable \2:/' \
-          "$library"/primitives/float/{addFN,mulFN,divSqrtFN,fpToInt}.futil
-        sed 's/primitive std_float_fma\[/primitive std_float_fma<"state_share"=1>[/; s/ -> (out: WIDTH,/ -> (@stable out: WIDTH,/' \
-          "$program" > shared.futil
         program=shared.futil
       ''
       + lib.optionalString (!compact) ''
         # Give loops their own Calyx state machines. This bounds
         # the size of the controller for large unrolled programs.
-        sed -E 's/^([ ]*)(while|repeat) /\1@new_fsm \2 /' "$program" > loops.futil
         program=loops.futil
       ''
       + ''
@@ -130,7 +120,6 @@ let
     '';
 
     calyx = stage "calyx" ''
-      sed '/^module {/r ${backend}/share/calyx/primitives/float/declarations.mlir' ${flat}/model.mlir > model.mlir
       ${driver}/bin/llm2fpga-calyx-opt model.mlir \
         --lower-scf-to-calyx="top-level-function=main write-json=memories" \
         --symbol-dce -o "$out/model.mlir"
