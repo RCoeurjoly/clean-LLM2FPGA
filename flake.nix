@@ -75,6 +75,8 @@
         torchao = pipeline "torchao" model-snapshot;
         openxc7 = {
           openxc7-nextpnr = inputs.openxc7.packages.${system}.nextpnr;
+          # TODO(roland): I would like to be able to only build my target FPGA device, and not the whole kintex7 family.
+          # something like: openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7.xc7k480tffg1156-2;
           openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7;
           openxc7-prjxray = import ./nix/prjxray.nix { inherit pkgs; };
         };
