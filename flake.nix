@@ -12,7 +12,7 @@
       inputs.flake-utils.follows = "flake-utils";
     };
     # The packaging flake selects the matching CIRCT and LLVM sources.
-    graph-circt-nix = {
+    circt-nix = {
       url = "git+https://github.com/dtzSiFive/circt-nix?ref=main";
       inputs.nixpkgs.follows = "nixpkgs";
     };

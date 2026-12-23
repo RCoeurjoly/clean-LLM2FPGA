@@ -7,7 +7,7 @@
 let
   synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
   recipes = ../source/toolchain/nix;
-  circtPackages = inputs.graph-circt-nix.packages.${system};
+  circtPackages = inputs.circt-nix.packages.${system};
   circt = circtPackages.circt.override { enableSlang = false; };
   hardfloat = pkgsLlvm21.callPackage (recipes + /hardfloat.nix) { };
   calyx = pkgsLlvm21.callPackage (recipes + /calyx.nix) {
