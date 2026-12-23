@@ -30,6 +30,7 @@
         pkgs = import inputs.nixpkgs { inherit system; };
         pkgsLlvm21 = import inputs.nixpkgs-llvm21 {
           inherit system;
+          # TODO(roland): why do we need to allow Unfree? does that conflict with NLnet guidelines?
           config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "torch";
         };
         snapshots = import ./nix/tinystories.nix {
@@ -45,6 +46,7 @@
         };
         compileWith =
           {
+            # TODO(roland): what does compact mean in this context?
             compact ? true,
           }:
           file:
@@ -76,6 +78,7 @@
           openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7;
           openxc7-prjxray = import ./nix/prjxray.nix { inherit pkgs; };
         };
+        # TODO(roland): see above, we should reconsider another route to get the tokenizer
         tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
         boards = builtins.mapAttrs (
           _: snapshot:
@@ -120,6 +123,7 @@
           // pkgs.lib.concatMapAttrs (
             size: board: stagePackages "tinystories-${size}-board" board.stages
           ) boards
+            # boards? we have only one board target.
           // {
             inherit model-snapshot;
             default = direct.stages.netlist;
@@ -156,6 +160,7 @@
           pipeline-batched = direct.checks.pipeline compile "batched";
           pipeline-matmul = direct.checks.pipeline compile "matmul";
           # Keep the independent golden predictions for the historical 1M failures.
+          # TODO(roland): i dont understand what this jq command do
           board-history = pkgs.runCommand "tinystories-1m-history" { } ''
             ${pkgs.jq}/bin/jq -e '.once.tied | [.[17], .[28]] == [287, 2497]' \
               ${boards."1M".checks.reference} > "$out"
