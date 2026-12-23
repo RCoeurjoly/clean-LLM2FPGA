@@ -1,7 +1,5 @@
 { pkgs }:
 let
-  # Pin checkpoint files independently. Building one size does not fetch
-  # the other weights or the training dataset.
   snapshot =
     size:
     {
