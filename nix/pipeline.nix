@@ -13,7 +13,7 @@ let
   torchMlir = tools.graph-torch-mlir;
   mlir = tools.graph-torch-mlir-sdk;
   driver = tools.graph-calyx-opt;
-  backend = pkgs.callPackage ./float-calyx.nix { calyx = tools.graph-calyx-backend; };
+  backend = tools.graph-calyx-backend;
   site = "${torchMlir}/${pkgs.python311.sitePackages}";
   torchPath = "${site}:${site}/torch_mlir";
   lower = "python ${../source/toolchain/compiler/passes/torch}/lower.py";
@@ -46,33 +46,14 @@ let
 
   emitCore =
     verify:
-    stage "core-rtl" (
-      ''
-        library=${backend}/share/calyx
-        program=${stages.futil}/model.futil
-      ''
-      + lib.optionalString compact ''
-        # Only registered, stable results may survive the loss of their operands.
-        # In particular, intToFp is combinational and cannot be shared this way.
-        cp -r "$library" library
-        library="$PWD/library"
-        chmod -R u+w "$library/primitives/float"
-        program=shared.futil
-      ''
-      + lib.optionalString (!compact) ''
-        # Give loops their own Calyx state machines. This bounds
-        # the size of the controller for large unrolled programs.
-        program=loops.futil
-      ''
-      + ''
-        # Morty recursively parses the remaining priority chains.
-        ulimit -s 262144
-        ${backend}/bin/calyx "$program" \
-          -l "$library" -p external --synthesis ${lib.optionalString (!verify) "--disable-verify"} \
-          -x cell-share:bounds=1,-1,-1 \
-          -b verilog -o "$out/core.sv"
-      ''
-    );
+    stage "core-rtl" ''
+      # Morty recursively parses the remaining priority chains.
+      ulimit -s 262144
+      ${backend}/bin/calyx ${stages.futil}/model.futil \
+        -p external --synthesis ${lib.optionalString (!verify) "--disable-verify"} \
+        -x cell-share:bounds=1,-1,-1 \
+        -b verilog -o "$out/core.sv"
+    '';
 
   stages = rec {
     torch-ir = pythonStage "torch-ir" (
@@ -131,7 +112,7 @@ let
         --export-calyx -o "$out/model.futil"
     '';
     interface = runCommand "llm2fpga-interface.json" { } ''
-      ${tools.graph-calyx-backend}/bin/yxi -l ${backend}/share/calyx ${futil}/model.futil > "$out"
+      ${backend}/bin/yxi -l ${backend}/share/calyx ${futil}/model.futil > "$out"
     '';
 
     core-rtl = emitCore false;

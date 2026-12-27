@@ -9,11 +9,7 @@ let
   recipes = ../source/toolchain/nix;
   circtPackages = inputs.circt-nix.packages.${system};
   circt = circtPackages.circt.override { enableSlang = false; };
-  hardfloat = pkgsLlvm21.callPackage (recipes + /hardfloat.nix) { };
-  calyx = pkgsLlvm21.callPackage (recipes + /calyx.nix) {
-    calyxSrc = inputs.calyx-src;
-    inherit hardfloat;
-  };
+  calyx = pkgs.callPackage (recipes + /calyx.nix) { };
   calyxDriver = pkgs.callPackage (recipes + /graph-calyx-passes.nix) {
     inherit circt;
     circtSource = circt.src;
@@ -27,6 +23,7 @@ in
   graph-torch-mlir-sdk = circtPackages.mlir;
   graph-circt = circt;
   graph-calyx-opt = calyxDriver;
+  inherit calyx;
   graph-calyx-backend = calyx;
   graph-yosys = synthesisPkgs.yosys;
   graph-four-state-verifier = synthesisPkgs.callPackage (

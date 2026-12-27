@@ -78,7 +78,6 @@ let
         symbol = "projection";
       };
     };
-    caller = if board then step else null;
     compact = board;
   };
   stages = compiler.stages // {

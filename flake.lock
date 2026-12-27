@@ -1,21 +1,5 @@
 {
   "nodes": {
-    "calyx-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1794929105,
-        "narHash": "sha256-8CWc6bn9HQeE+FbYcaq/qM39yXk+HKaMhhJrHdMjDrw=",
-        "owner": "calyxir",
-        "repo": "calyx",
-        "rev": "e1bca4bf6779ccc98b5099f9a2284ca3b0bef637",
-        "type": "github"
-      },
-      "original": {
-        "owner": "calyxir",
-        "repo": "calyx",
-        "type": "github"
-      }
-    },
     "circt-nix": {
       "inputs": {
         "flake-compat": "flake-compat",
@@ -158,7 +142,6 @@
     },
     "root": {
       "inputs": {
-        "calyx-src": "calyx-src",
         "circt-nix": "circt-nix",
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs",

@@ -16,10 +16,6 @@
       url = "git+https://github.com/dtzSiFive/circt-nix?ref=main";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    calyx-src = {
-      url = "github:calyxir/calyx";
-      flake = false;
-    };
   };
 
   outputs =
@@ -84,21 +80,13 @@
           _: snapshot:
           let
             compiler = pipeline "board" snapshot;
-            implementation = import ./nix/board.nix {
-              inherit pkgs tools openxc7;
-              inherit (compiler.stages) rtl;
-              validation = compiler.checks;
-            };
           in
           {
             inherit (compiler) checks;
-            stages =
-              compiler.stages
-              // implementation
-              // {
-                check = compiler.checks.board;
-                inherit (compiler.checks) numerics exact;
-              };
+            stages = compiler.stages // {
+              check = compiler.checks.board;
+              inherit (compiler.checks) numerics exact;
+            };
           }
         ) snapshots;
         stagePackages =
@@ -123,7 +111,7 @@
           // pkgs.lib.concatMapAttrs (
             size: board: stagePackages "tinystories-${size}-board" board.stages
           ) boards
-            # boards? we have only one board target.
+          # boards? we have only one board target.
           // {
             inherit model-snapshot;
             default = direct.stages.netlist;
