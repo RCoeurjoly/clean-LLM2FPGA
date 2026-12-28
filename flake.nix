@@ -80,13 +80,21 @@
           _: snapshot:
           let
             compiler = pipeline "board" snapshot;
+            implementation = import ./nix/board.nix {
+              inherit pkgs tools openxc7;
+              inherit (compiler.stages) rtl;
+              validation = compiler.checks;
+            };
           in
           {
             inherit (compiler) checks;
-            stages = compiler.stages // {
-              check = compiler.checks.board;
-              inherit (compiler.checks) numerics exact;
-            };
+            stages =
+              compiler.stages
+              // implementation
+              // {
+                check = compiler.checks.board;
+                inherit (compiler.checks) numerics exact;
+              };
           }
         ) snapshots;
         stagePackages =
