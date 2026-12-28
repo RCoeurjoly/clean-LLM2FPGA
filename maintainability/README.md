@@ -250,7 +250,7 @@ The custom packaging introduces considerable upgrade friction. The build has sep
 | Custom packaging file | Code LOC | Opportunity |
 |---|---:|---|
 | [`graph-calyx-backend.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-calyx-backend.nix) | 83 | Retire compiler patches and copied Rust modules as upstream accepts them. |
-| [`calyx.nix`](../source/toolchain/nix/calyx.nix) | 74 | Reduce Cargo configuration workarounds and investigate reusable upstream packaging. |
+| [`calyx.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/calyx.nix) | 74 | Reduce Cargo configuration workarounds and investigate reusable upstream packaging. |
 | [`selected-toolchain.nix`](../nix/selected-toolchain.nix) | 56 | Consolidate package selection and SDK wiring where upstream packages support it. |
 | [`graph-torch-mlir.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-torch-mlir.nix) | 45 | Investigate reusable upstream Torch-MLIR builds and simplify SDK configuration. |
 | [`graph-toolchain.nix`](https://github.com/RCoeurjoly/clean-LLM2FPGA/blob/3e3b2eddb593cccf7f7c9a93a0e363c168268791/source/toolchain/nix/graph-toolchain.nix) | 43 | Align the LLVM/MLIR SDK with the chosen Torch-MLIR revision. |
