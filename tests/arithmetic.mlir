@@ -26,6 +26,10 @@ func.func @main(%data: memref<4xf32>) {
   memref.store %sum#1, %data[%two] : memref<4xf32>
   %int = arith.fptosi %sum#1 : f32 to i8
   %float = arith.sitofp %int : i8 to f32
-  memref.store %float, %data[%three] : memref<4xf32>
+  %index = arith.index_cast %int : i8 to index
+  %expected = arith.constant -3 : index
+  %exact = arith.cmpi eq, %index, %expected : index
+  %checked = arith.select %exact, %float, %z : f32
+  memref.store %checked, %data[%three] : memref<4xf32>
   return
 }

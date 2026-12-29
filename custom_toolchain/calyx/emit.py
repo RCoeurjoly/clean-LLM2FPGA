@@ -124,7 +124,8 @@ class Lower:
             "arith.index_cast",
             "arith.bitcast",
         ):
-            return self.resize(args[0], src, out, name == "arith.extsi")
+            signed = name in ("arith.extsi", "arith.index_cast")
+            return self.resize(args[0], src, out, signed)
         if name == "arith.select":
             return self.comb("mux", [out], cond=args[0], tru=args[1], fal=args[2])
         binary = {

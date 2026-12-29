@@ -1,2 +1,124 @@
-To see running nix build
+#+title: Compiler constraints and review order
+#+todo: TODO_NEXT | DONE
+
+* What we need to preserve
+
+The [[file:compiler.md][compiler]] takes a pinned checkpoint through quantized PyTorch, Torch-MLIR,
+Calyx, RTL, Yosys and OpenXC7. Keep one path for all five sizes. Derive
+dimensions from the model. Never select arithmetic by checkpoint name or
+feed expected predictions into the compiler.
+
+- Plain =nix build= targets =tinystories-1M-board-bitstream=. Fit 1M on
+  the XC7K480T without DDR3. Take 3M, 8M, 28M and 33M to RTL and retain
+  utilization reports even when they exceed capacity. Report compilation,
+  fit, numerical agreement and physical execution separately.
+- Use upstream tools first. Keep a local workaround only with a failing
+  example and a condition for removing it. Use structural transformations,
+  never =sed= or text substitutions on source or IR. Calyx should supply
+  all production RTL except the board top.
+- Keep Nix focused on dependencies and commands. Put substantial scripts
+  in lintable files. Tests consume build outputs. Building the bitstream
+  must not invoke tests or require their outputs. Tool errors stay fatal.
+
+* TODO_NEXT Review by risk [1/6]
+
+Human review is the bottleneck. Start with a wrong answer that could
+still pass. Ask Codex to trace one assumption to the first independent
+check, reproduce a failure, then propose the smallest diff. Review the
+input, expected result and failing test before the fix. Leave unrelated
+cleanup for another diff. Track reading in [[file:review-progress.org][review progress]].
+
+1. [X] [[*Signed-cast review][Review the signed-cast patch]]. Check the emitter against LLVM,
+   test the regression with faulty RTL and compare the 1M Calyx output.
+2. [ ] Review [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::126][assertion lowering]] separately. For a runtime =x > 1=
+   assertion followed by a store, canonicalization leaves an unconditional
+   store. Preserve failure or reject an unprovable assertion. Check the
+   42 assertions in the 1M decoder loops before changing this pass.
+3. [ ] Exercise the full generated RTL, wrapper and synthesis images.
+   The [[file:../tests/test_board_exact.py][exact replay]] stops at MLIR. Start with 50256 then 0, restart with
+   7454, and compare with tied INT8 PyTorch. Flip a result bit and a
+   cache write independently in simulation. Each must fail its comparison.
+4. [ ] Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]. Keep the frame data needed
+   for independent verification. Changing only a test should leave the
+   bitstream derivation unchanged. Save the pack report before testing fit.
+5. [ ] Reduce custom RTL and compiler passes. Start with [[file:../pipeline/rtl/model_top.sv][model_top]],
+   [[file:../pipeline/rtl/model_memory.sv][model_memory]] and the [[file:../custom_toolchain/calyx/primitives/][floating-point wrappers]]. Try the upstream
+   equivalent for one component at a time. Check latency, initialization
+   and numerical results. Apply the same removal test to each local pass.
+6. [ ] [[*Evidence for a board run][Review the current bitstream logs]]. Match the derivation to the
+   image, trace warnings through Calyx, Yosys, routing and assembly, and
+   record timing and utilization. Keep hardware evidence tied to that image.
+
+** Signed-cast review
+
+Reviewed against =8fa513cb= on 2026-12-29. Applied the [[file:../custom_toolchain/calyx/emit.py::127][emitter change]]
+and [[file:../tests/arithmetic.mlir::29][exact regression]] from =signed-index-cast-exact.patch=. The Nix
+=calyx-arithmetic= check passed on a fresh run in the working tree.
+
+The emitter uses a 32-bit index. Widening =arith.index_cast= needs sign
+extension. The patch reuses =std_signext= and leaves narrowing, equal
+widths and =arith.extui= unchanged. For =i8 → index → i32= the original
+RTL returned 255 for −1 and disagreed with LLVM on all 128 negative inputs.
+The patch matched all 256 inputs. Eight boundary cases also passed for
+=index → i64=, unsigned extension, narrowing and equal widths. The 1M
+program uses only =i32 ↔ index=, so its Calyx program and memory metadata
+stayed byte-identical.
+
+The original test proposal checked only whether the cast was negative. In simulation
+I forced each of the 24 extension bits low separately. Only clearing bit
+31 failed the test. Clearing bit 8 changed −3 to −259 and still passed.
+Comparing the full index with −3 caught all 24 faults. That test also
+failed with the original emitter and passed the Nix =calyx-arithmetic=
+check with the fix. The exhaustive sweep and faults were review probes.
+
+* Evidence for a board run
+
+Compare identical input histories even after a mismatch. Offline, compare
+every FP32 logit bit and new key/value row. Fuzz valid histories of length
+1–32 with recorded seeds. Replaying a prefix after reset must give the
+same outputs regardless of the previous context. Keep the shortest failure.
+
+Check that =readlink -f result= matches
+=nix eval --raw .#tinystories-1M-board-bitstream.outPath=. Review
+=nix log .#tinystories-1M-board-bitstream= and the stage logs. In the
+[[file:risk-review.md][earlier build]], nextpnr defaulted =drck= and =update= to 10 MHz. Verify
+the JTAG timing assumptions separately.
+
+Record the image and reference hashes with the load result. On that FPGA,
+=nix run .#board-verify -- --all= must return 226 fresh predictions
+matching tied INT8 PyTorch. USER1 exposes only the winner.
+
+* Measure review effort
+
+Run from the repo root. The first list is global. The second groups
+files by immediate directory, largest first. Use =-c= in place of =-l=
+for bytes. Both include hidden files and respect ignore rules.
+
+#+begin_src bash :dir .. :results output
+repo_file_sizes() {
+  rg --files --hidden -g '!.git' -0 | wc "$1" --files0-from=- --total=never
+}
+repo_file_sizes -l | sort -nr
+repo_file_sizes -l | while read -r size file; do
+  path=./$file
+  printf '%s\t%s\t%s\n' "${path%/*}" "$size" "$file"
+done | sort -t $'\t' -k1,1 -k2,2nr | cut -f2-
+#+end_src
+
+Minimize code under review. Count tests separately so deleting a
+regression cannot look like a simpler compiler. In =nix develop= run
+the following checks independently of the build.
+
+#+begin_src bash :dir .. :results output
+cloc --vcs=git --exclude-dir=docs,tests --exclude-lang=Markdown,Text \
+  --force-lang=C++,mlir --force-lang=C++,futil --force-lang=Tcl/Tk,xdc
+cloc --vcs=git --force-lang=C++,mlir tests
+deadnix --fail .
+vulture
+#+end_src
+
+* Inspect running Nix builds
+
+#+begin_src bash :results output
 ps -C nix,nix-build -o user,pid,etime,args
+#+end_src
