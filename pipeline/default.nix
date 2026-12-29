@@ -45,7 +45,7 @@ let
     caller =
       if board then
         {
-          program = ../custom_toolchain/torch-mlir/link.py;
+          program = ../custom_toolchain/torch-mlir/emit_token_step.py;
           config = "${snapshot}/config.json";
         }
       else

@@ -1,4 +1,4 @@
-"""Compose one incremental token step using the bufferized kernel signatures."""
+"""Emit MLIR for one TinyStories token step, including KV cache updates and argmax."""
 
 import json
 import sys

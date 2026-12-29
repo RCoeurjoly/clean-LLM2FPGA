@@ -1,5 +1,5 @@
-# A single torch.export archive, or a set of independently exported functions
-# with a caller supplied as MLIR. The caller defines the application's ABI.
+# Lower a single torch.export archive or generate an MLIR caller for
+# independently exported kernels. The caller defines the application's ABI.
 {
   pkgs,
   tools,
@@ -32,9 +32,9 @@ let
       ${compile command}
     '';
 
-  # Link the supplied caller only after the exports have acquired memref
-  # signatures. MLIR verifies the calls before folding the argument views.
-  link = ''
+  # The caller generator needs the bufferized kernels' memref signatures.
+  # MLIR verifies the calls before folding the argument views.
+  emitAndInlineCaller = ''
     PYTHONPATH=${torchPath} ${python}/bin/python ${caller.program} ${caller.config} \
       "$out/model.mlir" "$out/projection.mlir" linked.mlir
     ${mlir}/bin/mlir-opt linked.mlir --pass-pipeline='builtin.module(inline,symbol-dce,func.func(affine-loop-unroll{unroll-full-threshold=4}))' \
@@ -47,7 +47,7 @@ let
     model:
     stage "calyx" ''
       export PYTHONPATH=${torchPath}:${backend.src}/calyx-py
-      ${python}/bin/python ${../../custom_toolchain/calyx/emit.py} \
+      ${python}/bin/python ${../../custom_toolchain/calyx/mlir_to_calyx.py} \
         ${model} ${../../custom_toolchain/calyx/primitives} "$out"
     '';
 
@@ -92,7 +92,7 @@ let
             --canonicalize --cse -o "$out/${name}.mlir"
         ''
       )
-      + lib.optionalString (caller != null) link
+      + lib.optionalString (caller != null) emitAndInlineCaller
     );
 
     # Calyx requires while loops for loop-carried reduction results.

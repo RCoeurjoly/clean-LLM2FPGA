@@ -5,7 +5,7 @@ five checkpoints in plan/project-plan_v2. I kept the source tree unchanged.
 
 * High priority — distinguish scaling results from numerical success
 
-The model is the tied INT8 PyTorch implementation in model/board.py,
+The model is the tied INT8 PyTorch implementation in [[file:../custom_toolchain/pytorch/export_board_model.py][the board exporter]],
 with single-threaded AVX2 execution and a 32-position StaticCache. I used
 the same input histories for every implementation, including after a
 mismatched prediction. The comparisons use each checkpoint's own weights.
@@ -26,7 +26,7 @@ also reproduced the counts using the converted mem_2.hex file.
 
 The 3M check passed even though the discrepancy is visible in the first
 block. For calibration-0 at position 13, input 6016, MLIR chose 11 and
-PyTorch chose 2266. The test at tests/test_board.py lines 70–112 exercises
+PyTorch chose 2266. The [[file:../tests/test_board_export.py][export test]] (lines 70–112 at =757a8cee=) exercises
 the exported block and row projection. Its later image checks validate
 storage. Neither executes the lowered arithmetic. The 1M specialization
 in nix/pipeline.nix lines 132–145 and 165–175 bypasses the approximate
@@ -47,7 +47,7 @@ root. Substitute the other checkpoint sizes to inspect their inputs.
 nix build --no-link --print-out-paths .#tinystories-3M-{board-quantized,board-loops,board-flat,snapshot}
 #+end_src
 
-I used a temporary diagnostic based on [[file:../tests/test_board_exact.py][the 1M exact test]] and
+I used a temporary diagnostic based on [[file:../tests/test_mlir_replay.py][the 1M exact test]] and
 [[file:../tests/board_vectors.py][the fixed input histories]]. It read the layer count and hidden width
 from each export, loaded mem_2 from weights.json and compared the logits
 captured by observe_logits with the tied PyTorch reference. The command
@@ -144,7 +144,7 @@ cloc --fmt=1 --vcs=git --exclude-dir=plan,docs,maintainability \
      vocabulary uses 9-bit ports and the frame checker requires this mode.
 4. The manual schedule in source/board/step.mlir accounts for 194 lines.
    Pay particular attention to the positional binding between the state
-   dictionary in model/board.py lines 127–130, the decoder call in
+   dictionary in [[file:../custom_toolchain/pytorch/export_board_model.py][the exporter]] (lines 127–130 at =757a8cee=), the decoder call in
    step.mlir lines 138–171 and the bank numbering in nix/calyx-rtl.nix
    lines 60–67. Swaps of equally shaped banks can pass shape checks.
    Preserve end-to-end numerical tests when simplifying this code.

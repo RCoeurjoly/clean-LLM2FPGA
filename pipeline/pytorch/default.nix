@@ -21,7 +21,7 @@ let
     ../../custom_toolchain/pytorch/quantize.py
   ]
   ++ lib.optional torchao ../../custom_toolchain/pytorch/quantize_torchao.py
-  ++ lib.optional board ../../custom_toolchain/pytorch/board.py;
+  ++ lib.optional board ../../custom_toolchain/pytorch/export_board_model.py;
   quantizer = if torchao then "quantize_torchao" else "quantize";
   quantized =
     runCommand "tinystories-${variant}quantized"
@@ -34,7 +34,7 @@ let
         mkdir "$out"
         ${
           if board then
-            ''ATEN_CPU_CAPABILITY=avx2 python -m custom_toolchain.pytorch.board ${snapshot} "$out"''
+            ''ATEN_CPU_CAPABILITY=avx2 python -m custom_toolchain.pytorch.export_board_model ${snapshot} "$out"''
           else
             ''python -m custom_toolchain.pytorch.${quantizer} ${snapshot} ${calibration} "$out/model.pt2"''
         }

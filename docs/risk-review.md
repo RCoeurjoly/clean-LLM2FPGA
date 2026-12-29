@@ -22,7 +22,7 @@ row in all 226 trials. Flipping the first winner still scored 225/226.
 ## What the compiler must preserve
 
 Freeze the numerical contract before selecting optimizations. For the board,
-use [the tied INT8 PyTorch model](../custom_toolchain/pytorch/board.py#L17-L23) before
+use [the tied INT8 PyTorch model](../custom_toolchain/pytorch/export_board_model.py#L17-L23) before
 export, with one thread, AVX2 and a fresh 32-position `StaticCache` per
 history. Compare identical input IDs at identical positions, even after a
 mismatch. The board must return exactly the same winning token on **every**
@@ -37,10 +37,10 @@ Measure quantization quality against the original model separately.
 
 | Boundary | What changes | How a mistake can escape |
 | --- | --- | --- |
-| [Checkpoint → PyTorch exports](../custom_toolchain/pytorch/board.py) | Quantize, share the vocabulary, export a reusable decoder and projection, pack parameters. | A change shared by the exporter and the reference can change both answers together. Compare with the pinned checkpoint and record the quantization settings. |
+| [Checkpoint → PyTorch exports](../custom_toolchain/pytorch/export_board_model.py) | Quantize, share the vocabulary, export a reusable decoder and projection, pack parameters. | A change shared by the exporter and the reference can change both answers together. Compare with the pinned checkpoint and record the quantization settings. |
 | [Torch-MLIR → loops](../custom_toolchain/torch-mlir/passes/lower.py) | Choose reduction order, fusion and buffer layouts. | A different rounding order can leave the winner unchanged. Compare the block outputs bitwise. |
-| [Linked step → flat MLIR](../custom_toolchain/torch-mlir/link.py) | Bind banks, update caches, scan vocabulary and select the first maximum. | Same-shaped banks can be swapped. Check addresses, every logit and cache writes across context changes. |
-| [Calyx → RTL](../custom_toolchain/calyx/emit.py) | Choose widths, share arithmetic units and schedule memory transactions. | The LLVM replay stops before these decisions. Exercise the generated design and wrapper together. |
+| [Decoder and projection → token step](../custom_toolchain/torch-mlir/emit_token_step.py) | Bind banks, update caches, scan vocabulary and select the first maximum. | Same-shaped banks can be swapped. Check addresses, every logit and cache writes across context changes. |
+| [Calyx → RTL](../custom_toolchain/calyx/mlir_to_calyx.py) | Choose widths, share arithmetic units and schedule memory transactions. | The LLVM replay stops before these decisions. Exercise the generated design and wrapper together. |
 | [Yosys → OpenXC7 → FPGA](../pipeline/rtl/board.nix) | Map, place, route and assemble the image. | Correct frames can implement the wrong function. Associate the exact image with the observed hardware transcript. |
 
 Review first what can **silently change a result and still pass**. For each
@@ -74,7 +74,7 @@ for every transaction.
 
 ### 2. Passing checks leave a gap between MLIR and the device
 
-[The exact test](../tests/test_board_exact.py#L138-L193) JIT-compiles the
+[The exact test](../tests/test_mlir_replay.py#L138-L193) JIT-compiles the
 input to Calyx on the CPU. The 1M test also reads the packed vocabulary
 from the RTL image. [Other checks](../tests/checks.nix#L106-L155) simulate
 a small arithmetic kernel and prove selected memory-port properties.
@@ -113,7 +113,7 @@ freshness check above. Its default covers just 34 positions.
 | Reproducer | Observed behavior | Recommended change |
 | --- | --- | --- |
 | Load a runtime integer, assert `x > 1`, then store 1. | [PrepareArithmetic.cpp](../custom_toolchain/calyx/passes/PrepareArithmetic.cpp#L126-L138) lowers failure to an empty infinite loop. The pinned `mlir-opt --canonicalize` removes the loop **and the condition**, leaving an unconditional store. | Prove the condition before removing it. Reject unresolved assertions at compile time until there is an observable failure path. Test both outcomes. |
-| Load `0xff` as i8, apply `arith.index_cast` to index and then to i32, and store it. | The LLVM runner returned `0xffffffff`. Icarus on the emitted kernel returned `0x000000ff`. [The emitter](../custom_toolchain/calyx/emit.py#L115-L127) chooses zero padding for a widening signed index cast. | Sign-extend widening `index_cast`, keep unsigned casts distinct and test negative inputs against LLVM. |
+| Load `0xff` as i8, apply `arith.index_cast` to index and then to i32, and store it. | The LLVM runner returned `0xffffffff`. Icarus on the emitted kernel returned `0x000000ff`. [The emitter](../custom_toolchain/calyx/mlir_to_calyx.py#L115-L127) chooses zero padding for a widening signed index cast. | Sign-extend widening `index_cast`, keep unsigned casts distinct and test negative inputs against LLVM. |
 
 The 1M decoder loop IR contains 42 assertions on quantization divisors.
 The direct profile also checks input indices. I found no violation of
@@ -125,7 +125,7 @@ tests miss the widening case.
 
 At the reviewed revision, [flake.nix](../flake.nix#L148-L151) set
 `default = direct.stages.netlist`.
-`nix build --offline --no-link -L` reached the [Calyx emitter](../custom_toolchain/calyx/emit.py#L210)
+`nix build --offline --no-link -L` reached the [Calyx emitter](../custom_toolchain/calyx/mlir_to_calyx.py#L210)
 and failed on `%262 = arith.extf %261 : f32 to f64`. The named board build
 uses a different quantizer and schedule. A successful flake check did
 not catch this failure.
@@ -216,9 +216,9 @@ expectations in a check. They should stay outside the compiler.
 The board application **is specific to a GPT-Neo interface**. It assumes
 16 heads, 50,257 tokens, a 32-position context, a 30-argument decoder and
 19 parameter banks. These assumptions are spread across the
-[export](../custom_toolchain/pytorch/board.py#L112-L140),
-[linker](../custom_toolchain/torch-mlir/link.py#L51-L69),
-[image writer](../custom_toolchain/calyx/images.py#L9-L18) and
+[export](../custom_toolchain/pytorch/export_board_model.py#L112-L140),
+[token step emitter](../custom_toolchain/torch-mlir/emit_token_step.py#L51-L69),
+[image writer](../custom_toolchain/calyx/emit_memory_files.py#L9-L18) and
 [frame checker](../tests/verify_frames.py#L239-L266). Derive the
 bank layout once from named tensors and the exported signature. Keep an
 independent test that swaps two same-shaped banks and checks for a mismatch.
@@ -265,7 +265,7 @@ the condition for deleting it. Recheck that example when updating the pin.
    replace in the tracked build. [Shape matching](../custom_toolchain/torch-mlir/passes/lower.py#L41-L47)
    parses a printed type and can silently miss a match after a printer
    change. Prefer type accessors or test this boundary explicitly.
-   [images.py](../custom_toolchain/calyx/images.py#L48-L62) generates SV macros from
+   [emit_memory_files.py](../custom_toolchain/calyx/emit_memory_files.py#L48-L62) generates SV macros from
    metadata. [The frame verifier](../tests/verify_frames.py#L168-L174)
    replaces `x` with `0` in netlist data. Under a literal ban on substitution,
    decode these bits explicitly and fail on unknowns in live weights.
@@ -278,7 +278,7 @@ the condition for deleting it. Recheck that example when updating the pin.
    extracted code. Moving it alone does not reduce total complexity.
 4. **Remove confirmed unused code.** The two kernel `symbol` fields
    in [pipeline/default.nix](../pipeline/default.nix#L32-L44) are never read.
-   [link.py](../custom_toolchain/torch-mlir/link.py#L169-L177) supplies both names itself.
+   [emit_token_step.py](../custom_toolchain/torch-mlir/emit_token_step.py#L169-L177) supplies both names itself.
    Its `build(module, ...)` argument is also unused. The empty `let` and
    obsolete patch comment in [formatter.nix](../tests/formatter.nix#L1-L5)
    can go. `graph-circt` is an exported tool, unused by this compiler.
@@ -307,10 +307,11 @@ total and the changed files when extracting scripts or moving checks.
 
 deadnix 1.3.2 and Vulture 2.16 at 80% confidence found no issues. A lower
 threshold flagged PyTorch callbacks and writes to builder properties.
-Ruff identified the unused linker argument and two callback parameters
-required by the cache interface. Add deadnix and high-confidence Python
-checks to the separate check suite. Review public outputs and unused
-attribute keys manually. Formatting alone does not enforce this policy.
+Ruff identified the unused `module` argument in the token step emitter
+and two callback parameters required by the cache interface. Add deadnix
+and high-confidence Python checks to the separate check suite. Review
+public outputs and unused attribute keys manually. Formatting alone does
+not enforce this policy.
 
 ## Repeating the checks
 

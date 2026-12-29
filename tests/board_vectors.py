@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 from transformers import StaticCache
 
-from custom_toolchain.pytorch.board import load_board_model
+from custom_toolchain.pytorch.export_board_model import load_board_model
 from custom_toolchain.pytorch.quantize import load_model, token_windows
 from custom_toolchain.pytorch.quantize_torchao import quantize
 

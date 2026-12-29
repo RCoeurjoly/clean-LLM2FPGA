@@ -46,7 +46,7 @@ The [TinyStories pipeline](../pipeline/default.nix) connects three phases.
 
 Keep stage dependencies, tool invocations and pass selection in `pipeline/`.
 The [PyTorch exporters](../custom_toolchain/pytorch/),
-[MLIR caller generator](../custom_toolchain/torch-mlir/link.py),
+[TinyStories token step emitter](../custom_toolchain/torch-mlir/emit_token_step.py),
 [Calyx emitter and memory wrappers](../custom_toolchain/calyx/),
 [YPCB top and constraints](../custom_toolchain/ypcb/) and
 [OpenXC7 helpers](../custom_toolchain/openxc7/) live in `custom_toolchain/`.
@@ -63,7 +63,7 @@ export. Each stage is a separate Nix output.
 | `torch-ir` | Import the exported program using Torch-MLIR. |
 | `linalg` | Lower ATen operations to Linalg, tensor, SCF and scalar math. |
 | `loops` | Bufferize, turn results into output parameters and lower Linalg to loops. |
-| `arithmetic` | Legalize math and arithmetic for Calyx. If the application provides multiple exports and a caller, link and inline the functions here. |
+| `arithmetic` | Legalize math and arithmetic for Calyx. For the board profile, generate the token step in MLIR and inline the decoder and projection. |
 | `flat` | Hoist loop scratch buffers, simplify indexing and flatten memory accesses. |
 | `calyx`, `futil`, `core-rtl` | Build the Calyx program with calyx-py and emit SystemVerilog. |
 
@@ -83,7 +83,7 @@ and uses a fused update at or above that threshold. This models the
 tested CPU path. Other BLAS kernels and reduction orders can round
 differently. The compiler currently targets static tensor shapes and
 the operations handled by Torch-MLIR and the
-[Calyx emitter](../custom_toolchain/calyx/emit.py). A successful build alone gives no guarantee of bitwise
+[Calyx emitter](../custom_toolchain/calyx/mlir_to_calyx.py). A successful build alone gives no guarantee of bitwise
 agreement for a new program.
 
 The arithmetic regression check runs the same MLIR-to-Calyx lowering

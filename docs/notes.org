@@ -48,17 +48,17 @@ Try one upstream replacement at a time. Check latency, initialization
 and numerical results.
 
 **** [#A] Calyx emission [4/4]
-***** DONE Check whether upstream CIRCT can replace [[file:../custom_toolchain/calyx/emit.py][emit.py]] entirely
+***** DONE Check whether upstream CIRCT can replace [[file:../custom_toolchain/calyx/mlir_to_calyx.py][mlir_to_calyx.py]] entirely
 Keep the emitter. See the [[*CIRCT replacement review][CIRCT replacement review]] for blockers and reproducers.
-***** DONE Compare [[file:../custom_toolchain/calyx/emit.py::def arithmetic][arithmetic and operator sharing]] with CIRCT
-***** DONE Compare [[file:../custom_toolchain/calyx/emit.py::def loop][loop control]] and [[file:../custom_toolchain/calyx/emit.py::def access][memory handshakes]] with CIRCT
+***** DONE Compare [[file:../custom_toolchain/calyx/mlir_to_calyx.py::def arithmetic][arithmetic and operator sharing]] with CIRCT
+***** DONE Compare [[file:../custom_toolchain/calyx/mlir_to_calyx.py::def loop][loop control]] and [[file:../custom_toolchain/calyx/mlir_to_calyx.py::def access][memory handshakes]] with CIRCT
 ***** DONE [[*Signed-cast review][Review and fix signed index casts]]
 
 **** Board RTL [0/2]
 Keep [[file:../custom_toolchain/ypcb/ypcb.sv][ypcb.sv]] as the board-top exception. Check initialization, read latency
 and back-to-back requests before replacing either wrapper.
 ***** TODO Replace [[file:../custom_toolchain/calyx/model_memory.sv][model_memory]] with a Calyx sequential memory
-***** TODO Review [[file:../custom_toolchain/calyx/model_top.sv][model_top]] host access and [[file:../custom_toolchain/calyx/images.py][generated bank declarations]]
+***** TODO Review [[file:../custom_toolchain/calyx/model_top.sv][model_top]] host access and [[file:../custom_toolchain/calyx/emit_memory_files.py][generated bank declarations]]
 
 **** Calyx floating-point RTL [0/2]
 Check each primitive against its [[file:../custom_toolchain/calyx/primitives/math.futil][Calyx interface]] and verify when =done=
@@ -96,7 +96,7 @@ Keep it. The [[*FMA removal experiment][FMA removal experiment]] found 19 change
 ***** TODO Replace the [[file:../custom_toolchain/torchao/default.nix][TorchAO wheel]] when nixpkgs supplies the required INT8 configuration
 ***** TODO Replace the [[file:../custom_toolchain/torch-mlir/default.nix][Torch-MLIR wheel packaging]] with [[https://github.com/NixOS/nixpkgs/pull/608658][nixpkgs Torch-MLIR]] and verify the Python execution engine
 The local Python 3.14 build of PR #608658 (=1fdd8067=) ran a small
-integer addition through =ExecutionEngine=. The [[file:../custom_toolchain/torch-mlir/link.py][caller generator]] rejected
+integer addition through =ExecutionEngine=. The [[file:../custom_toolchain/torch-mlir/emit_token_step.py][token step emitter]] rejected
 the pinned 1M decoder and projection because the new parser requires
 different =alignment= syntax on =memref.global= and =memref.alloc=.
 Using generic MLIR syntax in both directions reproduced the pinned
@@ -128,14 +128,14 @@ evidence tied to that image.
 
 ** Why Calyx emission comes first
 
-The [[file:../tests/test_board_exact.py::def test_scheduled_model_matches_pytorch][bit-exact PyTorch comparison]] runs flat MLIR on the CPU. Only afterward
+The [[file:../tests/test_mlir_replay.py::def test_scheduled_model_matches_pytorch][bit-exact PyTorch comparison]] runs flat MLIR on the CPU. Only afterward
 does the [[file:../pipeline/mlir/default.nix::emitCalyx =][pipeline]] invoke the 274-line emitter to choose bit widths, share
 arithmetic units and schedule loops and memory accesses. A mistake here
 can survive every numerical replay. The FPGA exposes only the winner.
 
-On 2026-12-29 at =c784a3f6=, the [[file:../custom_toolchain/torch-mlir/link.py::def scan][vocabulary scan]] kept the first maximum
+On 2026-12-29 at =c784a3f6=, the [[file:../custom_toolchain/torch-mlir/emit_token_step.py::def scan][vocabulary scan]] kept the first maximum
 among 50,257 logits, as PyTorch does. In a temporary four-score RTL
-simulation we changed the [[file:../custom_toolchain/calyx/emit.py::185][emitted comparison]] from strict greater-than to
+simulation we changed the [[file:../custom_toolchain/calyx/mlir_to_calyx.py::185][emitted comparison]] from strict greater-than to
 greater-than-or-equal. The injected fault kept the last maximum instead.
 
 | Scores        | PyTorch index | Current RTL | Faulty RTL |
@@ -152,7 +152,7 @@ and a CPU replay. We did not run a modified bitstream on the FPGA.
 
 ** CIRCT replacement review
 
-Keep =emit.py= and MLIR's memory flattening. On 2026-12-29 at =0eb4a06a=
+Keep =mlir_to_calyx.py= and MLIR's memory flattening. On 2026-12-29 at =0eb4a06a=
 we tested the official [[https://github.com/llvm/circt/releases/tag/firtool-1.144.0][CIRCT 1.144.0]] (pinned version) and [[https://github.com/llvm/circt/releases/tag/firtool-1.166.1][1.166.1]] releases.
 Neither lowered any of the five board models to Calyx. The [[https://github.com/llvm/circt/blob/92f2ad22f0bd7fac1ae0006109aae1713b03226b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp#L345-L370][upstream pass]]
 at =92f2ad22= was byte-identical to 1.166.1. No candidate reached fit,
@@ -185,7 +185,7 @@ from −2⁻⁴⁶ to zero because the product rounded before the addition.
 *** FMA removal experiment
 
 Keep fused FP32 arithmetic. On 2026-12-29 at =bc2f93cb= the unmodified
-[[file:../tests/test_board_exact.py::def test_scheduled_model_matches_pytorch][CPU replay]] matched quantized PyTorch (AVX2, one thread) bit for bit
+[[file:../tests/test_mlir_replay.py::def test_scheduled_model_matches_pytorch][CPU replay]] matched quantized PyTorch (AVX2, one thread) bit for bit
 on logits, cache updates and winners at 226 fixed positions per model.
 Inputs stayed fixed after a prediction differed. This check stops before
 Calyx.
@@ -220,7 +220,7 @@ from token 2354 to 351.
 nix develop --offline .#board-numerics -c bash -eu -c '
   tmp=$(mktemp -d)
   "$MLIR_OPT" "$BOARD_FLAT" --math-expand-ops=ops=fma -o "$tmp/split.mlir"
-  OMP_NUM_THREADS=1 BOARD_FLAT="$tmp/split.mlir" python tests/test_board_exact.py \
+  OMP_NUM_THREADS=1 BOARD_FLAT="$tmp/split.mlir" python tests/test_mlir_replay.py \
     ExactBoardTests.test_scheduled_model_matches_pytorch
 '
 #+end_src
@@ -257,14 +257,14 @@ crashed. Matching bank descriptions cannot establish correct addresses.
   The five board programs only cast between i32 and index.
 - For two dependent FP32 additions, both releases emitted two adders
   in RTL. The current emitter shared one under the same Calyx flags.
-- The [[file:../custom_toolchain/torch-mlir/link.py::def scan][winner scan]] starts at negative infinity. Both releases exported
+- The [[file:../custom_toolchain/torch-mlir/emit_token_step.py::def scan][winner scan]] starts at negative infinity. Both releases exported
   =-inf=, which the pinned Calyx parser rejected. Starting a test loop
   from the first score exercised the [[*Why Calyx emission comes first][tie case]]. All three designs read
   addresses 0 through 3 and wrote winners 1, 1 and 3 on successive
   launches. CIRCT took 49 cycles per launch and the current RTL took 33.
 - A global initialized with 42 and 3 kept both values. CIRCT's
   =write-json= nests width under =format= and omits the top-level size
-  expected by [[file:../custom_toolchain/calyx/images.py::def generate][the image writer]]. On a scalar =math.fma= probe without
+  expected by [[file:../custom_toolchain/calyx/emit_memory_files.py::def generate][the image writer]]. On a scalar =math.fma= probe without
   memories, enabling =write-json= also changed the [[https://github.com/llvm/circt/blob/92f2ad22f0bd7fac1ae0006109aae1713b03226b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp#L365-L399][pass exit status]] from
   1 to 0 despite an error diagnostic and an empty control sequence.
 
@@ -315,7 +315,7 @@ update and winner at 226 positions per model for all five sizes.
 
 All five models now reach =math.fma= and stop there. Patch 3 makes that
 failure visible. The pinned Calyx library lacks a fused primitive.
-Keep =emit.py= until a fused implementation passes [[file:../tests/arithmetic.mlir][the arithmetic test]].
+Keep =mlir_to_calyx.py= until a fused implementation passes [[file:../tests/arithmetic.mlir][the arithmetic test]].
 Then check the memory images, sharing, all five RTL outputs, 1M fit
 and [[*Evidence for a board run][FPGA predictions]].
 
@@ -364,7 +364,7 @@ nix develop --offline .#board-numerics -c bash -eu -c '
   export OMP_NUM_THREADS=1 BOARD_LOOPS="$1/loops.mlir"
   python custom_toolchain/torch-mlir/passes/lower.py loops \
     "$1/linalg.mlir" "$BOARD_LOOPS" --fuse --strided
-  python tests/test_board_exact.py ExactBoardTests.test_lowered_block_matches_export_bit_for_bit
+  python tests/test_mlir_replay.py ExactBoardTests.test_lowered_block_matches_export_bit_for_bit
 ' bash "$tmp"
 #+end_src
 
@@ -391,7 +391,7 @@ The first pass handles unmatched reductions. Without it all five models
 pass, but softmax over dimension 0 of a =2x3xf32= tensor fails to lower.
 
 With patched Torch-MLIR =7d5b120f= through Linalg and pinned tools from
-bufferization onward, the [[file:../tests/test_board_exact.py][CPU tests]] matched quantized PyTorch bit for bit
+bufferization onward, the [[file:../tests/test_mlir_replay.py][CPU tests]] matched quantized PyTorch bit for bit
 on all five models, including 56,790,410 logits, cache updates and winners
 at 1,130 positions. The copied list and the shorter pipeline produced
 byte-identical Calyx on that revision. In the upstream TorchToLinalg and
@@ -442,7 +442,7 @@ On 2026-12-29 we removed the loop. The [[file:../custom_toolchain/torch-mlir/imp
 decomposition table to express reciprocal as =torch.ones_like(x) / x=.
 [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/TorchToLinalg/Uncategorized.cpp#L1343-L1362][Torch-MLIR lowers tensor division]] directly. This avoids generating those
 guards. A true assertion compiled. False and runtime assertions stopped
-[[file:../custom_toolchain/calyx/emit.py::265][Calyx emission]]. The standalone =direct= and =torchao= profiles now stop
+[[file:../custom_toolchain/calyx/mlir_to_calyx.py::265][Calyx emission]]. The standalone =direct= and =torchao= profiles now stop
 on unresolved index bounds.
 
 With unchanged pins, all five sizes reached
@@ -453,7 +453,7 @@ Fit, timing and FPGA execution still need verification for this design.
 
 ** Signed-cast review
 
-Reviewed against =8fa513cb= on 2026-12-29. Applied the [[file:../custom_toolchain/calyx/emit.py::127][emitter change]]
+Reviewed against =8fa513cb= on 2026-12-29. Applied the [[file:../custom_toolchain/calyx/mlir_to_calyx.py::127][emitter change]]
 and [[file:../tests/arithmetic.mlir::29][exact regression]] from =signed-index-cast-exact.patch=. The Nix
 =calyx-arithmetic= check passed on a fresh run in the working tree.
 

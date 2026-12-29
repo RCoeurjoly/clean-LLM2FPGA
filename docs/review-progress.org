@@ -7,66 +7,74 @@ Press =C-u C-c *= in the table to recalculate. The total percentage is
 reviewed lines divided by all lines. Each line counts equally.
 
 #+name: files
-| File                                                | Lines | Read | Left | Done % | Note |
-|-----------------------------------------------------+-------+------+------+--------+------|
-| *Total*                                             |  4993 |    6 | 4987 |   0.12 |      |
-|-----------------------------------------------------+-------+------+------+--------+------|
-| [[file:../tests/verify_frames.py][tests/verify_frames.py]]                              |   324 |    0 |  324 |   0.00 |      |
-| [[file:../flake.lock][flake.lock]]                                          |   301 |    0 |  301 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/emit.py][custom_toolchain/calyx/emit.py]]                      |   274 |    0 |  274 |   0.00 |      |
-| [[file:../custom_toolchain/torch-mlir/passes/lower.py][custom_toolchain/torch-mlir/passes/lower.py]]         |   254 |    0 |  254 |   0.00 |      |
-| [[file:../custom_toolchain/torch-mlir/passes/reductions.py][custom_toolchain/torch-mlir/passes/reductions.py]]    |   230 |    0 |  230 |   0.00 |      |
-| [[file:../flake.nix][flake.nix]]                                           |   213 |    0 |  213 |   0.00 |      |
-| [[file:../tests/test_board_exact.py][tests/test_board_exact.py]]                           |   210 |    0 |  210 |   0.00 |      |
-| [[file:../tests/test_frames.py][tests/test_frames.py]]                                |   189 |    0 |  189 |   0.00 |      |
-| [[file:../custom_toolchain/torch-mlir/link.py][custom_toolchain/torch-mlir/link.py]]                 |   178 |    0 |  178 |   0.00 |      |
-| [[file:../tests/infer.py][tests/infer.py]]                                      |   171 |    0 |  171 |   0.00 |      |
-| [[file:../custom_toolchain/pytorch/board.py][custom_toolchain/pytorch/board.py]]                   |   162 |    0 |  162 |   0.00 |      |
-| [[file:../tests/checks.nix][tests/checks.nix]]                                    |   160 |    0 |  160 |   0.00 |      |
-| [[file:../custom_toolchain/torch-mlir/passes/sleef.mlir][custom_toolchain/torch-mlir/passes/sleef.mlir]]       |   156 |    0 |  156 |   0.00 |      |
-| [[file:../custom_toolchain/ypcb/ypcb.sv][custom_toolchain/ypcb/ypcb.sv]]                       |   155 |    0 |  155 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][custom_toolchain/calyx/passes/PrepareArithmetic.cpp]] |   129 |    0 |  129 |   0.00 |      |
-| [[file:../pipeline/mlir/default.nix][pipeline/mlir/default.nix]]                           |   122 |    0 |  122 |   0.00 |      |
-| [[file:../tests/board_vectors.py][tests/board_vectors.py]]                              |   110 |    0 |  110 |   0.00 |      |
-| [[file:../tests/test_board.py][tests/test_board.py]]                                 |    93 |    0 |   93 |   0.00 |      |
-| [[file:../pipeline/rtl/synthesis.nix][pipeline/rtl/synthesis.nix]]                          |    86 |    0 |   86 |   0.00 |      |
-| [[file:../tests/test_infer.py][tests/test_infer.py]]                                 |    81 |    0 |   81 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/images.py][custom_toolchain/calyx/images.py]]                    |    72 |    0 |   72 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/primitives/float_div_sqrt.sv][custom_toolchain/calyx/primitives/float_div_sqrt.sv]] |    69 |    0 |   69 |   0.00 |      |
-| [[file:../pipeline/rtl/board.nix][pipeline/rtl/board.nix]]                              |    67 |    0 |   67 |   0.00 |      |
-| [[file:../pipeline/default.nix][pipeline/default.nix]]                                |    66 |    0 |   66 |   0.00 |      |
-| [[file:../tests/verify_board.py][tests/verify_board.py]]                               |    66 |    0 |   66 |   0.00 |      |
-| [[file:../custom_toolchain/torch-mlir/import_torch.py][custom_toolchain/torch-mlir/import_torch.py]]         |    63 |    0 |   63 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/model_top.sv][custom_toolchain/calyx/model_top.sv]]                 |    60 |    0 |   60 |   0.00 |      |
-| [[file:../custom_toolchain/pytorch/quantize.py][custom_toolchain/pytorch/quantize.py]]                |    59 |    0 |   59 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/board_memory.py][custom_toolchain/calyx/board_memory.py]]              |    57 |    0 |   57 |   0.00 |      |
-| [[file:../custom_toolchain/pytorch/quantize_torchao.py][custom_toolchain/pytorch/quantize_torchao.py]]        |    57 |    0 |   57 |   0.00 |      |
-| [[file:../tests/formatter.nix][tests/formatter.nix]]                                 |    51 |    0 |   51 |   0.00 |      |
-| [[file:../pipeline/pytorch/default.nix][pipeline/pytorch/default.nix]]                        |    50 |    0 |   50 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/primitives/float_fma.sv][custom_toolchain/calyx/primitives/float_fma.sv]]      |    50 |    0 |   50 |   0.00 |      |
-| [[file:../custom_toolchain/openxc7/default.nix][custom_toolchain/openxc7/default.nix]]                |    49 |    0 |   49 |   0.00 |      |
-| [[file:../tests/mlir_runner.py][tests/mlir_runner.py]]                                |    44 |    0 |   44 |   0.00 |      |
-| [[file:../tests/bitstream.nix][tests/bitstream.nix]]                                 |    44 |    0 |   44 |   0.00 |      |
-| [[file:../tests/arithmetic.sv][tests/arithmetic.sv]]                                 |    43 |    0 |   43 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/passes/PrepareMath.cpp][custom_toolchain/calyx/passes/PrepareMath.cpp]]       |    42 |    0 |   42 |   0.00 |      |
-| [[file:../pipeline/rtl/default.nix][pipeline/rtl/default.nix]]                            |    40 |    0 |   40 |   0.00 |      |
-| [[file:../pipeline/pytorch/tinystories.nix][pipeline/pytorch/tinystories.nix]]                    |    39 |    0 |   39 |   0.00 |      |
-| [[file:../tests/arithmetic.mlir][tests/arithmetic.mlir]]                               |    35 |    0 |   35 |   0.00 |      |
-| [[file:../custom_toolchain/hardfloat/default.nix][custom_toolchain/hardfloat/default.nix]]              |    32 |    0 |   32 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/passes/CMakeLists.txt][custom_toolchain/calyx/passes/CMakeLists.txt]]        |    32 |    0 |   32 |   0.00 |      |
-| [[file:../custom_toolchain/torch-mlir/default.nix][custom_toolchain/torch-mlir/default.nix]]             |    31 |    0 |   31 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/passes.nix][custom_toolchain/calyx/passes.nix]]                   |    28 |    0 |   28 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/default.nix][custom_toolchain/calyx/default.nix]]                  |    25 |    0 |   25 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/model_memory.sv][custom_toolchain/calyx/model_memory.sv]]              |    24 |    0 |   24 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/passes/Driver.cpp][custom_toolchain/calyx/passes/Driver.cpp]]            |    23 |    0 |   23 |   0.00 |      |
-| [[file:../custom_toolchain/torchao/default.nix][custom_toolchain/torchao/default.nix]]                |    20 |    0 |   20 |   0.00 |      |
-| [[file:../tests/cases/board-math.mlir][tests/cases/board-math.mlir]]                         |    16 |    0 |   16 |   0.00 |      |
-| [[file:../custom_toolchain/calyx/primitives/math.futil][custom_toolchain/calyx/primitives/math.futil]]        |    14 |    0 |   14 |   0.00 |      |
-| [[file:../custom_toolchain/ypcb/ypcb.xdc][custom_toolchain/ypcb/ypcb.xdc]]                      |    11 |    0 |   11 |   0.00 |      |
-| [[file:../pipeline/pytorch/calibration.json][pipeline/pytorch/calibration.json]]                   |     8 |    0 |    8 |   0.00 |      |
-| [[file:../pyproject.toml][pyproject.toml]]                                      |     3 |    3 |    0 | 100.00 |      |
-| [[file:../.gitignore][.gitignore]]                                          |     3 |    3 |    0 | 100.00 |      |
-| [[file:../custom_toolchain/openxc7/placement.jq][custom_toolchain/openxc7/placement.jq]]               |     2 |    0 |    2 |   0.00 |      |
+| File                                                                             | Lines | Read | Left | Done % | Note |
+|----------------------------------------------------------------------------------+-------+------+------+--------+------|
+| *Total*                                                                          |  5654 |    6 | 5648 |   0.11 |      |
+|----------------------------------------------------------------------------------+-------+------+------+--------+------|
+| [[file:../tests/verify_frames.py][tests/verify_frames.py]]                                                           |   324 |    0 |  324 |   0.00 |      |
+| [[file:../flake.lock][flake.lock]]                                                                       |   301 |    0 |  301 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/mlir_to_calyx.py][custom_toolchain/calyx/mlir_to_calyx.py]]                                          |   274 |    0 |  274 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/passes/lower.py][custom_toolchain/torch-mlir/passes/lower.py]]                                      |   254 |    0 |  254 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/passes/reductions.py][custom_toolchain/torch-mlir/passes/reductions.py]]                                 |   230 |    0 |  230 |   0.00 |      |
+| [[file:../flake.nix][flake.nix]]                                                                        |   213 |    0 |  213 |   0.00 |      |
+| [[file:../tests/test_mlir_replay.py][tests/test_mlir_replay.py]]                                                        |   210 |    0 |  210 |   0.00 |      |
+| [[file:../tests/test_frames.py][tests/test_frames.py]]                                                             |   189 |    0 |  189 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/emit_token_step.py][custom_toolchain/torch-mlir/emit_token_step.py]]                                   |   178 |    0 |  178 |   0.00 |      |
+| [[file:../tests/infer.py][tests/infer.py]]                                                                   |   171 |    0 |  171 |   0.00 |      |
+| [[file:../custom_toolchain/pytorch/export_board_model.py][custom_toolchain/pytorch/export_board_model.py]]                                   |   162 |    0 |  162 |   0.00 |      |
+| [[file:../tests/checks.nix][tests/checks.nix]]                                                                 |   160 |    0 |  160 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/passes/sleef.mlir][custom_toolchain/torch-mlir/passes/sleef.mlir]]                                    |   156 |    0 |  156 |   0.00 |      |
+| [[file:../custom_toolchain/ypcb/ypcb.sv][custom_toolchain/ypcb/ypcb.sv]]                                                    |   155 |    0 |  155 |   0.00 |      |
+| [[file:../custom_toolchain/circt/0004-calyx-export-float-bits.patch][custom_toolchain/circt/0004-calyx-export-float-bits.patch]]                        |   137 |    0 |  137 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][custom_toolchain/calyx/passes/PrepareArithmetic.cpp]]                              |   129 |    0 |  129 |   0.00 |      |
+| [[file:../pipeline/mlir/default.nix][pipeline/mlir/default.nix]]                                                        |   122 |    0 |  122 |   0.00 |      |
+| [[file:../custom_toolchain/circt/0001-flatten-memref-row-major.patch][custom_toolchain/circt/0001-flatten-memref-row-major.patch]]                       |   111 |    0 |  111 |   0.00 |      |
+| [[file:../tests/board_vectors.py][tests/board_vectors.py]]                                                           |   110 |    0 |  110 |   0.00 |      |
+| [[file:../tests/test_board_export.py][tests/test_board_export.py]]                                                       |    93 |    0 |   93 |   0.00 |      |
+| [[file:../custom_toolchain/circt/0005-scf-to-calyx-constant-truncf.patch][custom_toolchain/circt/0005-scf-to-calyx-constant-truncf.patch]]                   |    92 |    0 |   92 |   0.00 |      |
+| [[file:../pipeline/rtl/synthesis.nix][pipeline/rtl/synthesis.nix]]                                                       |    86 |    0 |   86 |   0.00 |      |
+| [[file:../custom_toolchain/circt/0006-flatten-memref-views.patch][custom_toolchain/circt/0006-flatten-memref-views.patch]]                           |    86 |    0 |   86 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/0001-split-linalg-conversion-from-verification.patch][custom_toolchain/torch-mlir/0001-split-linalg-conversion-from-verification.patch]] |    82 |    0 |   82 |   0.00 |      |
+| [[file:../tests/test_infer.py][tests/test_infer.py]]                                                              |    81 |    0 |   81 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/emit_memory_files.py][custom_toolchain/calyx/emit_memory_files.py]]                                      |    72 |    0 |   72 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/primitives/float_div_sqrt.sv][custom_toolchain/calyx/primitives/float_div_sqrt.sv]]                              |    69 |    0 |   69 |   0.00 |      |
+| [[file:../pipeline/rtl/board.nix][pipeline/rtl/board.nix]]                                                           |    67 |    0 |   67 |   0.00 |      |
+| [[file:../tests/verify_board.py][tests/verify_board.py]]                                                            |    66 |    0 |   66 |   0.00 |      |
+| [[file:../pipeline/default.nix][pipeline/default.nix]]                                                             |    66 |    0 |   66 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/import_torch.py][custom_toolchain/torch-mlir/import_torch.py]]                                      |    63 |    0 |   63 |   0.00 |      |
+| [[file:../custom_toolchain/circt/0002-scf-to-calyx-signed-index-casts.patch][custom_toolchain/circt/0002-scf-to-calyx-signed-index-casts.patch]]                |    60 |    0 |   60 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/model_top.sv][custom_toolchain/calyx/model_top.sv]]                                              |    60 |    0 |   60 |   0.00 |      |
+| [[file:../custom_toolchain/pytorch/quantize.py][custom_toolchain/pytorch/quantize.py]]                                             |    59 |    0 |   59 |   0.00 |      |
+| [[file:../custom_toolchain/pytorch/quantize_torchao.py][custom_toolchain/pytorch/quantize_torchao.py]]                                     |    57 |    0 |   57 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/board_memory.py][custom_toolchain/calyx/board_memory.py]]                                           |    57 |    0 |   57 |   0.00 |      |
+| [[file:../custom_toolchain/circt/repro.mlir][custom_toolchain/circt/repro.mlir]]                                                |    56 |    0 |   56 |   0.00 |      |
+| [[file:../tests/formatter.nix][tests/formatter.nix]]                                                              |    51 |    0 |   51 |   0.00 |      |
+| [[file:../pipeline/pytorch/default.nix][pipeline/pytorch/default.nix]]                                                     |    50 |    0 |   50 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/primitives/float_fma.sv][custom_toolchain/calyx/primitives/float_fma.sv]]                                   |    50 |    0 |   50 |   0.00 |      |
+| [[file:../custom_toolchain/openxc7/default.nix][custom_toolchain/openxc7/default.nix]]                                             |    49 |    0 |   49 |   0.00 |      |
+| [[file:../tests/mlir_runner.py][tests/mlir_runner.py]]                                                             |    44 |    0 |   44 |   0.00 |      |
+| [[file:../tests/bitstream.nix][tests/bitstream.nix]]                                                              |    44 |    0 |   44 |   0.00 |      |
+| [[file:../tests/arithmetic.sv][tests/arithmetic.sv]]                                                              |    43 |    0 |   43 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/passes/PrepareMath.cpp][custom_toolchain/calyx/passes/PrepareMath.cpp]]                                    |    42 |    0 |   42 |   0.00 |      |
+| [[file:../pipeline/rtl/default.nix][pipeline/rtl/default.nix]]                                                         |    40 |    0 |   40 |   0.00 |      |
+| [[file:../pipeline/pytorch/tinystories.nix][pipeline/pytorch/tinystories.nix]]                                                 |    39 |    0 |   39 |   0.00 |      |
+| [[file:../custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch][custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch]]                |    37 |    0 |   37 |   0.00 |      |
+| [[file:../tests/arithmetic.mlir][tests/arithmetic.mlir]]                                                            |    35 |    0 |   35 |   0.00 |      |
+| [[file:../custom_toolchain/hardfloat/default.nix][custom_toolchain/hardfloat/default.nix]]                                           |    32 |    0 |   32 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/passes/CMakeLists.txt][custom_toolchain/calyx/passes/CMakeLists.txt]]                                     |    32 |    0 |   32 |   0.00 |      |
+| [[file:../custom_toolchain/torch-mlir/default.nix][custom_toolchain/torch-mlir/default.nix]]                                          |    31 |    0 |   31 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/passes.nix][custom_toolchain/calyx/passes.nix]]                                                |    28 |    0 |   28 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/default.nix][custom_toolchain/calyx/default.nix]]                                               |    25 |    0 |   25 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/model_memory.sv][custom_toolchain/calyx/model_memory.sv]]                                           |    24 |    0 |   24 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/passes/Driver.cpp][custom_toolchain/calyx/passes/Driver.cpp]]                                         |    23 |    0 |   23 |   0.00 |      |
+| [[file:../custom_toolchain/torchao/default.nix][custom_toolchain/torchao/default.nix]]                                             |    20 |    0 |   20 |   0.00 |      |
+| [[file:../tests/cases/board-math.mlir][tests/cases/board-math.mlir]]                                                      |    16 |    0 |   16 |   0.00 |      |
+| [[file:../custom_toolchain/calyx/primitives/math.futil][custom_toolchain/calyx/primitives/math.futil]]                                     |    14 |    0 |   14 |   0.00 |      |
+| [[file:../custom_toolchain/ypcb/ypcb.xdc][custom_toolchain/ypcb/ypcb.xdc]]                                                   |    11 |    0 |   11 |   0.00 |      |
+| [[file:../pipeline/pytorch/calibration.json][pipeline/pytorch/calibration.json]]                                                |     8 |    0 |    8 |   0.00 |      |
+| [[file:../pyproject.toml][pyproject.toml]]                                                                   |     3 |    3 |    0 | 100.00 |      |
+| [[file:../.gitignore][.gitignore]]                                                                       |     3 |    3 |    0 | 100.00 |      |
+| [[file:../custom_toolchain/openxc7/extract_bram_sites.jq][custom_toolchain/openxc7/extract_bram_sites.jq]]                                   |     2 |    0 |    2 |   0.00 |      |
 #+TBLFM: $4='(if (equal (downcase $3) "x") 0 (max 0 (- (string-to-number $2) (max 0 (string-to-number $3)))))::$5=100*($2-$4)/max(1,$2);%.2f::@2$2=vsum(@3$2..@>$2)::@2$3=$2-vsum(@3$4..@>$4)::@2$4=$2-$3::@2$5=100*$3/max(1,$2);%.2f
 
 * Refresh the file list

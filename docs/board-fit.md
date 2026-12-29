@@ -67,7 +67,7 @@ needs the tokenizer, pinned from `openai-community/gpt2`.
 
 ## 1M correctness contract
 
-The reference is [`load_board_model`](../custom_toolchain/pytorch/board.py), before export
+The reference is [`load_board_model`](../custom_toolchain/pytorch/export_board_model.py), before export
 or lowering. It loads the pinned checkpoint and applies TorchAO 0.15.0's
 `Int8DynamicActivationInt8WeightConfig(version=2)`. Each linear layer uses
 symmetric per-token INT8 activations, per-output-channel INT8 weights and
@@ -538,7 +538,7 @@ because Calyx allocates these globals internally.
 
 ## How the compiler reduces storage
 
-1. [The PyTorch export](../custom_toolchain/pytorch/board.py) uses the pinned Hugging Face model
+1. [The PyTorch export](../custom_toolchain/pytorch/export_board_model.py) uses the pinned Hugging Face model
    and the same TorchAO version-2 INT8 linears. It exports a single GPT-Neo
    block and a four-lane projection. Each layer has its own parameters. The
    32-position causal mask is equivalent for this model's local and global
@@ -549,11 +549,11 @@ because Calyx allocates these globals internally.
    quantized activation once so weight casts can fuse into dot products.
    Torch-MLIR expands buffer copies into Linalg operations before MLIR
    generates loops and folds memory views.
-   [The MLIR entry point](../custom_toolchain/torch-mlir/link.py) iterates over the layers,
+   [The MLIR entry point](../custom_toolchain/torch-mlir/emit_token_step.py) iterates over the layers,
    addresses the parameter banks, writes one new cache row per layer and
    scans the projection rows with a running argmax. Ties keep the lowest ID.
    No sequence-by-vocabulary logit buffer is needed.
-3. [Weight export](../custom_toolchain/pytorch/board.py) shares the language-model head's
+3. [Weight export](../custom_toolchain/pytorch/export_board_model.py) shares the language-model head's
    INT8 table with the input embedding. Each token uses one 36-bit word per
    four hidden dimensions (sixteen words for 1M).
    The low 32 bits of each hold four signed bytes. The last eight words also
@@ -561,10 +561,10 @@ because Calyx allocates these globals internally.
    The scale stays exact. The input embedding changes from FP32 to the
    dequantized INT8 row, so predictions can differ from the original profile.
 4. MLIR flattens memory accesses and proves which index divisions can use
-   unsigned arithmetic. The [Calyx emitter](../custom_toolchain/calyx/emit.py)
+   unsigned arithmetic. The [Calyx emitter](../custom_toolchain/calyx/mlir_to_calyx.py)
    translates typed operations and loops using Calyx's Python builder. The
    sequential controller shares arithmetic units of the same kind and width.
-   [The memory generator](../custom_toolchain/calyx/images.py) checks the YXI interface
+   [The memory generator](../custom_toolchain/calyx/emit_memory_files.py) checks the YXI interface
    and emits hexadecimal images and headers for the [memory wrapper](../custom_toolchain/calyx/model_top.sv).
    [The board top](../custom_toolchain/ypcb/ypcb.sv) supplies clocking, reset, JTAG and the host
    handshake. It leaves one idle clock after the position write so the write
@@ -584,7 +584,7 @@ because Calyx allocates these globals internally.
 
 ## What verification covers
 
-Every checkpoint has a [numerical replay](../tests/test_board_exact.py).
+Every checkpoint has a [numerical replay](../tests/test_mlir_replay.py).
 The `board-numerics` target uses the packed vocabulary in `weights.json`
 and runs independently of RTL generation, device fit and placement.
 The `board-exact` target reads the converted 36-bit vocabulary image and

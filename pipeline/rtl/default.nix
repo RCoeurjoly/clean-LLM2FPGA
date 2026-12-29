@@ -19,7 +19,7 @@ let
     cp ${../../custom_toolchain/calyx/model_memory.sv} "$out/memory.sv"
     cp ${../../custom_toolchain/calyx/model_top.sv} "$out/model.sv"
     ${lib.optionalString board "cp ${../../custom_toolchain/ypcb/ypcb.sv} \"$out/ypcb.sv\""}
-    ${pkgs.python3}/bin/python ${../../custom_toolchain/calyx/images.py} \
+    ${pkgs.python3}/bin/python ${../../custom_toolchain/calyx/emit_memory_files.py} \
       "$out" ${interface} ${calyx}/memories.json ${weights}
   '';
   synthesis = import ./synthesis.nix {

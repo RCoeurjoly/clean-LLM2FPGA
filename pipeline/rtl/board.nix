@@ -42,7 +42,7 @@ rec {
     ${pnr} --no-pack --no-place --report "$out/fit.json" -o placement=cells.json \
       -o fasm=route.fasm 2>&1 | tee -a "$out/nextpnr.log"
     test -s route.fasm
-    ${pkgs.jq}/bin/jq -f ${../../custom_toolchain/openxc7/placement.jq} \
+    ${pkgs.jq}/bin/jq -f ${../../custom_toolchain/openxc7/extract_bram_sites.jq} \
       cells.json > "$out/placement.json"
     gzip -nc route.fasm > "$out/route.fasm.gz"
   '';

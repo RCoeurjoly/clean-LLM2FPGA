@@ -58,7 +58,7 @@ let
       '';
   replay =
     extra:
-    check "tinystories-board-replay" "test_board_exact" (vectors ++ [ ./mlir_runner.py ]) (
+    check "tinystories-board-replay" "test_mlir_replay" (vectors ++ [ ./mlir_runner.py ]) (
       src:
       modelEnv
       // {
@@ -91,7 +91,7 @@ in
           --arith-unsigned-when-equivalent --scf-for-to-while -o "$out"
   '';
 
-  board = check "tinystories-board-check" "test_board" vectors (
+  board = check "tinystories-board-check" "test_board_export" vectors (
     _:
     modelEnv
     // {

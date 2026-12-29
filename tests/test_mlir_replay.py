@@ -13,7 +13,7 @@ from torch_mlir.dialects import arith, func, memref, scf
 
 from board_vectors import cases, decode, replay
 from mlir_runner import compile_mlir
-from custom_toolchain.pytorch.board import load_board_model
+from custom_toolchain.pytorch.export_board_model import load_board_model
 
 
 def sweep():
