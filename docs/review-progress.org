@@ -9,9 +9,8 @@ reviewed lines divided by all lines. Each line counts equally.
 #+name: files
 | File                                                | Lines | Read | Left | Done % | Note |
 |-----------------------------------------------------+-------+------+------+--------+------|
-| *Total*                                             |  5297 |  340 | 4957 |   6.42 |      |
+| *Total*                                             |  4963 |    6 | 4957 |   0.12 |      |
 |-----------------------------------------------------+-------+------+------+--------+------|
-| [[file:../docs/plan/project-plan_v2][docs/plan/project-plan_v2]]                           |   334 |  334 |    0 | 100.00 |      |
 | [[file:../tests/verify_frames.py][tests/verify_frames.py]]                              |   324 |    0 |  324 |   0.00 |      |
 | [[file:../flake.lock][flake.lock]]                                          |   301 |    0 |  301 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/emit.py][custom_toolchain/calyx/emit.py]]                      |   271 |    0 |  271 |   0.00 |      |
@@ -72,14 +71,14 @@ reviewed lines divided by all lines. Each line counts equally.
 
 Run this block with =C-c C-c= after adding, removing or resizing files.
 Ripgrep respects =.gitignore= and includes hidden files. It skips =.git=,
-=*.md=, =*.org= and files named =LICENSE=. Refreshing keeps *Note* by path
-and *Read* when the path and line count match. Reset *Read* manually for
-edits that leave the line count unchanged.
+=docs/=, =*.md=, =*.org= and files named =LICENSE=. Refreshing keeps *Note*
+by path and *Read* when the path and line count match. Reset *Read*
+manually for edits that leave the line count unchanged.
 
 #+begin_src emacs-lisp :dir .. :results silent
 (let ((files (process-lines
               "bash" "-o" "pipefail" "-c"
-              "rg --files --hidden -g '!.git' -g '!*.md' -g '!*.org' -g '!LICENSE' -0 | wc -l --files0-from=- --total=never | sort -nr")))
+              "rg --files --hidden -g '!.git' -g '!docs' -g '!*.md' -g '!*.org' -g '!LICENSE' -0 | wc -l --files0-from=- --total=never | sort -nr")))
   (save-excursion
     (goto-char (point-min))
     (search-forward "#+name: files")
