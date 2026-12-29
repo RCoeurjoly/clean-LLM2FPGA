@@ -20,7 +20,7 @@ feed expected predictions into the compiler.
   in lintable files. Tests consume build outputs. Building the bitstream
   must not invoke tests or require their outputs. Tool errors stay fatal.
 
-* TODO_NEXT Review by risk [1/6]
+* TODO_NEXT Review by risk [1/5]
 
 Human review is the bottleneck. Start with a wrong answer that could
 still pass. Ask Codex to trace one assumption to the first independent
@@ -34,18 +34,14 @@ cleanup for another diff. Track reading in [[file:review-progress.org][review pr
    assertion followed by a store, canonicalization leaves an unconditional
    store. Preserve failure or reject an unprovable assertion. Check the
    42 assertions in the 1M decoder loops before changing this pass.
-3. [ ] Exercise the full generated RTL, wrapper and synthesis images.
-   The [[file:../tests/test_board_exact.py][exact replay]] stops at MLIR. Start with 50256 then 0, restart with
-   7454, and compare with tied INT8 PyTorch. Flip a result bit and a
-   cache write independently in simulation. Each must fail its comparison.
-4. [ ] Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]. Keep the frame data needed
+3. [ ] Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]. Keep the frame data needed
    for independent verification. Changing only a test should leave the
    bitstream derivation unchanged. Save the pack report before testing fit.
-5. [ ] Reduce custom RTL and compiler passes. Start with [[file:../pipeline/rtl/model_top.sv][model_top]],
+4. [ ] Reduce custom RTL and compiler passes. Start with [[file:../pipeline/rtl/model_top.sv][model_top]],
    [[file:../pipeline/rtl/model_memory.sv][model_memory]] and the [[file:../custom_toolchain/calyx/primitives/][floating-point wrappers]]. Try the upstream
    equivalent for one component at a time. Check latency, initialization
    and numerical results. Apply the same removal test to each local pass.
-6. [ ] [[*Evidence for a board run][Review the current bitstream logs]]. Match the derivation to the
+5. [ ] [[*Evidence for a board run][Review the current bitstream logs]]. Match the derivation to the
    image, trace warnings through Calyx, Yosys, routing and assembly, and
    record timing and utilization. Keep hardware evidence tied to that image.
 
@@ -72,6 +68,10 @@ failed with the original emitter and passed the Nix =calyx-arithmetic=
 check with the fix. The exhaustive sweep and faults were review probes.
 
 * Evidence for a board run
+
+Full-model RTL simulation takes too long for routine end-to-end checks.
+We prefer to run the model on the FPGA and compare each prediction with
+the quantized PyTorch reference.
 
 Compare identical input histories even after a mismatch. Offline, compare
 every FP32 logit bit and new key/value row. Fuzz valid histories of length
