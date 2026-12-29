@@ -1,0 +1,111 @@
+diff --git a/lib/Transforms/FlattenMemRefs.cpp b/lib/Transforms/FlattenMemRefs.cpp
+index 0a1a45c..2e48740 100644
+--- a/lib/Transforms/FlattenMemRefs.cpp
++++ b/lib/Transforms/FlattenMemRefs.cpp
+@@ -69,8 +69,8 @@ static std::string getFlattenedMemRefName(FlattenMemRefsState &state,
+                        type.getElementType(), uniqueID);
+ }
+ 
+-// Flatten indices by generating the product of the i'th index and the [0:i-1]
+-// shapes, for each index, and then summing these.
++// Accumulate the row-major offset from left to right. For shape [A, B, C],
++// the offset of [i, j, k] is (i * B + j) * C + k.
+ static Value flattenIndices(ConversionPatternRewriter &rewriter, Operation *op,
+                             ValueRange indices, MemRefType memrefType) {
+   assert(memrefType.hasStaticShape() && "expected statically shaped memref");
+@@ -85,16 +85,7 @@ static Value flattenIndices(ConversionPatternRewriter &rewriter, Operation *op,
+   Value finalIdx = indices.front();
+   for (auto memIdx : llvm::enumerate(indices.drop_front())) {
+     Value partialIdx = memIdx.value();
+-    int64_t indexMulFactor = 1;
+-
+-    // Calculate the product of the i'th index and the [0:i-1] shape dims.
+-    for (unsigned i = memIdx.index() + 1; i < memrefType.getShape().size();
+-         ++i) {
+-      int64_t dimSize = memrefType.getShape()[i];
+-      indexMulFactor *= dimSize;
+-    }
+-
+-    // Multiply product by the current index operand.
++    int64_t indexMulFactor = memrefType.getDimSize(memIdx.index() + 1);
+     if (llvm::isPowerOf2_64(indexMulFactor)) {
+       auto constant = arith::ConstantOp::create(
+                           rewriter, loc,
+@@ -110,7 +101,6 @@ static Value flattenIndices(ConversionPatternRewriter &rewriter, Operation *op,
+           arith::MulIOp::create(rewriter, loc, finalIdx, constant).getResult();
+     }
+ 
+-    // Sum up with the prior lower dimension accessors.
+     auto sumOp = arith::AddIOp::create(rewriter, loc, finalIdx, partialIdx);
+     finalIdx = sumOp.getResult();
+   }
+diff --git a/test/Transforms/flatten_memref.mlir b/test/Transforms/flatten_memref.mlir
+index 572aedf..01ff13a 100644
+--- a/test/Transforms/flatten_memref.mlir
++++ b/test/Transforms/flatten_memref.mlir
+@@ -23,7 +23,7 @@ func.func @as_func_arg(%a : memref<4x4xi32>, %i : index) -> i32 {
+ 
+ // CHECK-LABEL:   func @multidim3(
+ // CHECK:                    %[[VAL_0:.*]]: memref<210xi32>, %[[VAL_1:.*]]: index, %[[VAL_2:.*]]: index, %[[VAL_3:.*]]: index) -> i32 {
+-// CHECK:           %[[VAL_4:.*]] = arith.constant 42 : index
++// CHECK:           %[[VAL_4:.*]] = arith.constant 6 : index
+ // CHECK:           %[[VAL_5:.*]] = arith.muli %[[VAL_1]], %[[VAL_4]] : index
+ // CHECK:           %[[VAL_6:.*]] = arith.addi %[[VAL_5]], %[[VAL_2]] : index
+ // CHECK:           %[[VAL_7:.*]] = arith.constant 7 : index
+@@ -41,13 +41,13 @@ func.func @multidim3(%a : memref<5x6x7xi32>, %i1 : index, %i2 : index, %i3 : ind
+ 
+ // CHECK-LABEL:   func @multidim5(
+ // CHECK:                    %[[VAL_0:.*]]: memref<18900xi32>, %[[VAL_1:.*]]: index) -> i32 {
+-// CHECK:           %[[VAL_2:.*]] = arith.constant 3780 : index
++// CHECK:           %[[VAL_2:.*]] = arith.constant 6 : index
+ // CHECK:           %[[VAL_3:.*]] = arith.muli %[[VAL_1]], %[[VAL_2]] : index
+ // CHECK:           %[[VAL_4:.*]] = arith.addi %[[VAL_3]], %[[VAL_1]] : index
+-// CHECK:           %[[VAL_5:.*]] = arith.constant 630 : index
++// CHECK:           %[[VAL_5:.*]] = arith.constant 7 : index
+ // CHECK:           %[[VAL_6:.*]] = arith.muli %[[VAL_4]], %[[VAL_5]] : index
+ // CHECK:           %[[VAL_7:.*]] = arith.addi %[[VAL_6]], %[[VAL_1]] : index
+-// CHECK:           %[[VAL_8:.*]] = arith.constant 90 : index
++// CHECK:           %[[VAL_8:.*]] = arith.constant 9 : index
+ // CHECK:           %[[VAL_9:.*]] = arith.muli %[[VAL_7]], %[[VAL_8]] : index
+ // CHECK:           %[[VAL_10:.*]] = arith.addi %[[VAL_9]], %[[VAL_1]] : index
+ // CHECK:           %[[VAL_11:.*]] = arith.constant 10 : index
+@@ -65,13 +65,13 @@ func.func @multidim5(%a : memref<5x6x7x9x10xi32>, %i : index) -> i32 {
+ 
+ // CHECK-LABEL:   func @multidim5_p2(
+ // CHECK:                    %[[VAL_0:.*]]: memref<512xi32>, %[[VAL_1:.*]]: index) -> i32 {
+-// CHECK:           %[[VAL_2:.*]] = arith.constant 8 : index
++// CHECK:           %[[VAL_2:.*]] = arith.constant 2 : index
+ // CHECK:           %[[VAL_3:.*]] = arith.shli %[[VAL_1]], %[[VAL_2]] : index
+ // CHECK:           %[[VAL_4:.*]] = arith.addi %[[VAL_3]], %[[VAL_1]] : index
+-// CHECK:           %[[VAL_5:.*]] = arith.constant 6 : index
++// CHECK:           %[[VAL_5:.*]] = arith.constant 3 : index
+ // CHECK:           %[[VAL_6:.*]] = arith.shli %[[VAL_4]], %[[VAL_5]] : index
+ // CHECK:           %[[VAL_7:.*]] = arith.addi %[[VAL_6]], %[[VAL_1]] : index
+-// CHECK:           %[[VAL_8:.*]] = arith.constant 3 : index
++// CHECK:           %[[VAL_8:.*]] = arith.constant 1 : index
+ // CHECK:           %[[VAL_9:.*]] = arith.shli %[[VAL_7]], %[[VAL_8]] : index
+ // CHECK:           %[[VAL_10:.*]] = arith.addi %[[VAL_9]], %[[VAL_1]] : index
+ // CHECK:           %[[VAL_11:.*]] = arith.constant 2 : index
+diff --git a/test/Transforms/flatten_memref_offsets.mlir b/test/Transforms/flatten_memref_offsets.mlir
+new file mode 100644
+index 0000000..52dd646
+--- /dev/null
++++ b/test/Transforms/flatten_memref_offsets.mlir
+@@ -0,0 +1,17 @@
++// RUN: circt-opt --flatten-memref --canonicalize %s | FileCheck %s
++
++// Each 3x4 plane occupies 12 consecutive elements.
++// CHECK-LABEL: func @offsets(
++// CHECK-DAG: %[[FIRST:.*]] = arith.constant 12 : index
++// CHECK-DAG: %[[LAST:.*]] = arith.constant 23 : index
++// CHECK: %[[V:.*]] = memref.load %{{.*}}{{\[}}%[[FIRST]]] : memref<24xi32>
++// CHECK: memref.store %[[V]], %{{.*}}{{\[}}%[[LAST]]] : memref<24xi32>
++func.func @offsets(%m: memref<2x3x4xi32>) {
++  %c0 = arith.constant 0 : index
++  %c1 = arith.constant 1 : index
++  %c2 = arith.constant 2 : index
++  %c3 = arith.constant 3 : index
++  %v = memref.load %m[%c1, %c0, %c0] : memref<2x3x4xi32>
++  memref.store %v, %m[%c1, %c2, %c3] : memref<2x3x4xi32>
++  return
++}

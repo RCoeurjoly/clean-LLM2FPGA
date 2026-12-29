@@ -1,0 +1,37 @@
+diff --git a/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
+index 9e728b2..8b86b32 100644
+--- a/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
++++ b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
+@@ -370,6 +370,8 @@ public:
+       return opBuiltSuccessfully ? WalkResult::advance()
+                                  : WalkResult::interrupt();
+     });
++    if (!opBuiltSuccessfully)
++      return failure();
+ 
+     if (!writeJson.empty()) {
+       auto &extMemData = getState<ComponentLoweringState>().getExtMemData();
+@@ -396,7 +398,7 @@ public:
+       }
+     }
+ 
+-    return success(opBuiltSuccessfully);
++    return success();
+   }
+ 
+ private:
+diff --git a/test/Conversion/SCFToCalyx/write-json-error.mlir b/test/Conversion/SCFToCalyx/write-json-error.mlir
+new file mode 100644
+index 0000000..3df9d26
+--- /dev/null
++++ b/test/Conversion/SCFToCalyx/write-json-error.mlir
+@@ -0,0 +1,9 @@
++// RUN: not circt-opt --allow-unregistered-dialect --lower-scf-to-calyx="write-json=%t" %s 2>&1 | FileCheck %s
++
++// Requesting memory data for a function with no memories must not hide
++// a conversion failure.
++// CHECK: error: Unhandled operation during BuildOpGroups()
++func.func @main(%x: f32) -> f32 {
++  %v = "test.unsupported"(%x) : (f32) -> f32
++  return %v : f32
++}

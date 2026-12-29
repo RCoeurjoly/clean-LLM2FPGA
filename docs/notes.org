@@ -20,7 +20,7 @@ feed expected predictions into the compiler.
   in lintable files. Tests consume build outputs. Building the bitstream
   must not invoke tests or require their outputs. Tool errors stay fatal.
 
-* TODO_NEXT Review by risk [2/30]
+* TODO_NEXT Review by risk [5/30]
 :PROPERTIES:
 :COOKIE_DATA: todo recursive
 :END:
@@ -35,26 +35,23 @@ Use =TAB= to fold a domain and =C-c C-t= on a task to change its state.
 Counts include the tasks below each heading. Mark a review done when
 the change is verified or the reason to keep the code is documented.
 
-** [#A] Reduce custom tooling [2/28]
+** [#A] Reduce custom tooling [5/28]
 
 Review domains in order of risk. Start with [[*Why Calyx emission comes first][Calyx emission]], then board
 memory and floating-point RTL. The exact PyTorch replay covers the
 earlier preparation and Torch-MLIR passes. Review packaging last unless
 a dependency or flag changes numerical behavior or disables a check.
 
-*** [#A] Custom RTL and compiler passes [2/22]
+*** [#A] Custom RTL and compiler passes [5/22]
 
 Try one upstream replacement at a time. Check latency, initialization
 and numerical results.
 
-**** [#A] Calyx emission [1/4]
-***** TODO_NEXT [#A] Check whether upstream CIRCT can replace [[file:../custom_toolchain/calyx/emit.py][emit.py]] entirely
-Try CIRCT's SCF-to-Calyx lowering on the flat MLIR for all five sizes.
-Record the first unsupported operation or interface with a minimal
-reproducer. If lowering succeeds, check the memory layout and the
-[[*Why Calyx emission comes first][tie-breaking case]] before checking 1M fit and [[*Evidence for a board run][FPGA predictions]].
-***** TODO Compare [[file:../custom_toolchain/calyx/emit.py::def arithmetic][arithmetic and operator sharing]] with CIRCT
-***** TODO Compare [[file:../custom_toolchain/calyx/emit.py::def loop][loop control]] and [[file:../custom_toolchain/calyx/emit.py::def access][memory handshakes]] with CIRCT
+**** [#A] Calyx emission [4/4]
+***** DONE Check whether upstream CIRCT can replace [[file:../custom_toolchain/calyx/emit.py][emit.py]] entirely
+Keep the emitter. See the [[*CIRCT replacement review][CIRCT replacement review]] for blockers and reproducers.
+***** DONE Compare [[file:../custom_toolchain/calyx/emit.py::def arithmetic][arithmetic and operator sharing]] with CIRCT
+***** DONE Compare [[file:../custom_toolchain/calyx/emit.py::def loop][loop control]] and [[file:../custom_toolchain/calyx/emit.py::def access][memory handshakes]] with CIRCT
 ***** DONE [[*Signed-cast review][Review and fix signed index casts]]
 
 **** Board RTL [0/2]
@@ -138,6 +135,132 @@ had a unique maximum in the [[file:../tests/board_vectors.py::def replay][tied I
 to breaking ties in the final scan would therefore escape those vectors.
 The current emitter passed both examples. This was a small RTL probe
 and a CPU replay. We did not run a modified bitstream on the FPGA.
+
+** CIRCT replacement review
+
+Keep =emit.py= and MLIR's memory flattening. On 2026-12-29 at =0eb4a06a=
+we tested the official [[https://github.com/llvm/circt/releases/tag/firtool-1.144.0][CIRCT 1.144.0]] (pinned version) and [[https://github.com/llvm/circt/releases/tag/firtool-1.166.1][1.166.1]] releases.
+Neither lowered any of the five board models to Calyx. The [[https://github.com/llvm/circt/blob/92f2ad22f0bd7fac1ae0006109aae1713b03226b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp#L345-L370][upstream pass]]
+at =92f2ad22= was byte-identical to 1.166.1. No candidate reached fit,
+timing or FPGA verification.
+
+*** First failure and fused arithmetic
+
+All five flat programs contain three constant =arith.truncf= operations.
+Both releases reject the first even after canonicalization. For 1.166.1
+we used the pinned =mlir-opt --mlir-print-op-generic= to get past a
+syntax change in =memref.global=.
+
+#+begin_src bash
+circt-opt --canonicalize --lower-scf-to-calyx <<'MLIR'
+func.func @main() -> f32 {
+  %c = arith.constant 1.000000e-05 : f64
+  %x = arith.truncf %c : f64 to f32
+  return %x : f32
+}
+MLIR
+#+end_src
+
+In temporary copies we rounded those constants to FP32 and used CIRCT's
+flattener to get past 27 unsupported =memref.reinterpret_cast= operations
+per model. Both releases then rejected =math.fma= on all five sizes.
+[[file:../tests/arithmetic.mlir::12][The arithmetic regression]] reproduces this independently. Running MLIR's
+=--math-expand-ops= through the current emitter changed the [[file:../tests/arithmetic.sv::28][expected result]]
+from −2⁻⁴⁶ to zero because the product rounded before the addition.
+
+*** Address calculation
+
+The two flatteners have the same flag. Run this with =circt-opt= and
+then with the project's =mlir-opt=. The 1M cache has this exact shape.
+
+#+begin_src bash
+circt-opt --flatten-memref --canonicalize <<'MLIR'
+func.func @main(%m: memref<8x32x64xf32>) -> f32 {
+  %z = arith.constant 0 : index
+  %o = arith.constant 1 : index
+  %x = memref.load %m[%o, %z, %z] : memref<8x32x64xf32>
+  return %x : f32
+}
+MLIR
+#+end_src
+
+MLIR computes offset 2,048. Both CIRCT releases multiply by 64 twice
+and produce 131,072 in a 16,384-word bank. With a 2×2×2 bank, the same
+access became offset 8. The three-bit RTL address wrapped to 0 and
+returned 100. The current pipeline read address 4 and returned 104.
+
+Changing only the flattener to CIRCT 1.144.0 preserved =memories.json=
+and YXI byte for byte on all five sizes, yet all five CPU replays
+crashed. Matching bank descriptions cannot establish correct addresses.
+
+*** Other replacement checks
+
+- Both releases zero-extended [[*Signed-cast review][signed i8 → index]] in simulated RTL. All
+  128 negative inputs failed. The current emitter passed all 256.
+  The five board programs only cast between i32 and index.
+- For two dependent FP32 additions, both releases emitted two adders
+  in RTL. The current emitter shared one under the same Calyx flags.
+- The [[file:../pipeline/mlir/link.py::def scan][winner scan]] starts at negative infinity. Both releases exported
+  =-inf=, which the pinned Calyx parser rejected. Starting a test loop
+  from the first score exercised the [[*Why Calyx emission comes first][tie case]]. All three designs read
+  addresses 0 through 3 and wrote winners 1, 1 and 3 on successive
+  launches. CIRCT took 49 cycles per launch and the current RTL took 33.
+- A global initialized with 42 and 3 kept both values. CIRCT's
+  =write-json= nests width under =format= and omits the top-level size
+  expected by [[file:../pipeline/rtl/images.py::def generate][the image writer]]. On a scalar =math.fma= probe without
+  memories, enabling =write-json= also changed the [[https://github.com/llvm/circt/blob/92f2ad22f0bd7fac1ae0006109aae1713b03226b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp#L365-L399][pass exit status]] from
+  1 to 0 despite an error diagnostic and an empty control sequence.
+
+*** Local CIRCT patches
+
+The [[file:../custom_toolchain/circt/repro.mlir][six small reproducers]] run with stock CIRCT. Each patch includes a
+regression test. They apply separately or together to upstream =3112d2c4=
+and =firtool-1.166.1=. Patches 2, 5 and 6 need rebasing for our 1.144.0 pin.
+The FPGA build still uses the original toolchain.
+
+| Patch | Behavior checked |
+|-------+------------------|
+| [[file:../custom_toolchain/circt/0001-flatten-memref-row-major.patch][1. Row-major offsets]] | Each dimension contributes its size once. |
+| [[file:../custom_toolchain/circt/0002-scf-to-calyx-signed-index-casts.patch][2. Index casts]] | Widening preserves the sign in both directions. |
+| [[file:../custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch][3. Error handling]] | A failed conversion exits unsuccessfully with =write-json=. |
+| [[file:../custom_toolchain/circt/0004-calyx-export-float-bits.patch][4. Float constants]] | Export the exact bits, including infinity and NaNs. |
+| [[file:../custom_toolchain/circt/0005-scf-to-calyx-constant-truncf.patch][5. Constant truncation]] | Round scalar constants and reject runtime conversions. |
+| [[file:../custom_toolchain/circt/0006-flatten-memref-views.patch][6. Flat views]] | Remove redundant whole-buffer views and retain strided access. |
+
+Use the LLVM and CIRCT tools on =PATH=. Set =CIRCT= to a clean upstream
+checkout. The commands below run the address probe and check patch
+applicability without changing the checkout.
+
+#+begin_src bash :dir ..
+cases=$(mktemp -d)
+split-file custom_toolchain/circt/repro.mlir "$cases"
+circt-opt --flatten-memref --canonicalize "$cases/offsets.mlir"
+git -C "$CIRCT" apply --check "$PWD"/custom_toolchain/circt/*.patch
+#+end_src
+
+On 2026-12-29 we rebuilt the three affected libraries with the 1.166.1
+SDK. All 52 tests in the affected upstream directories passed. The
+matching release lit suite had 1,396 passes, 67 unsupported tests and
+6 expected failures. The SDK did not include the C++ unit test binaries.
+
+Running newer main tests with the release SDK gave the same 11 failures
+before and after patching. These tests changed between the two revisions.
+
+- =Conversion/HWToSMT/for-smtlib-export.mlir= and =Dialect/MSFT/opt-errors.mlir=
+- =Dialect/Seq/{lower-fifo,lower-hlmem,unroll-memory-latencies}.mlir=
+- =Tools/domaintool/{clock-spec-json-errors,clock-spec-json,commandline,errors,split-output}.mlir=
+  and =Tools/domaintool/clock-spec-json.fir=
+
+Small RTL simulations read word 4, passed all 256 signed casts and
+returned winners 1, 1 and 3 with the original negative-infinity seed.
+With flat input descriptors, CPU replay matched every logit, cache
+update and winner at 226 positions per model for all five sizes.
+
+All five models now reach =math.fma= and stop there. Patch 3 makes that
+failure visible. The pinned Calyx library lacks a fused primitive.
+Keep =emit.py= until a fused implementation passes [[file:../tests/arithmetic.mlir][the arithmetic test]].
+Then check the memory images, sharing, all five RTL outputs, 1M fit
+and [[*Evidence for a board run][FPGA predictions]].
 
 ** Assertion lowering
 

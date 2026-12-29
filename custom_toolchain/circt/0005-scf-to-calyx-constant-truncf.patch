@@ -1,0 +1,92 @@
+diff --git a/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
+index 8943c26..2e3bbf2 100644
+--- a/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
++++ b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
+@@ -2689,13 +2689,41 @@ public:
+   /// to ensure that we've implemented the capabilities necessary to convert
+   /// it.
+   LogicalResult labelEntryPoint(StringRef topLevelFunction) {
+-    // Program legalization - the partial conversion driver will not run
+-    // unless some pattern is provided - provide a dummy pattern.
+-    struct DummyPattern : public OpRewritePattern<mlir::ModuleOp> {
++    // The generic folder leaves inexact conversions in the IR. Round scalar
++    // constants here without introducing a runtime floating-point converter.
++    struct TruncateConstant : public OpRewritePattern<TruncFOp> {
+       using OpRewritePattern::OpRewritePattern;
+-      LogicalResult matchAndRewrite(mlir::ModuleOp,
+-                                    PatternRewriter &) const override {
+-        return failure();
++      LogicalResult matchAndRewrite(TruncFOp op,
++                                    PatternRewriter &rewriter) const override {
++        FloatAttr input;
++        if (!matchPattern(op.getIn(), m_Constant(&input)))
++          return failure();
++
++        using Mode = arith::RoundingMode;
++        auto rounding = APFloat::rmNearestTiesToEven;
++        switch (op.getRoundingmode().value_or(Mode::to_nearest_even)) {
++        case Mode::to_nearest_even:
++          break;
++        case Mode::downward:
++          rounding = APFloat::rmTowardNegative;
++          break;
++        case Mode::upward:
++          rounding = APFloat::rmTowardPositive;
++          break;
++        case Mode::toward_zero:
++          rounding = APFloat::rmTowardZero;
++          break;
++        case Mode::to_nearest_away:
++          rounding = APFloat::rmNearestTiesToAway;
++          break;
++        }
++        APFloat value = input.getValue();
++        auto type = cast<FloatType>(op.getType());
++        bool losesInfo;
++        value.convert(type.getFloatSemantics(), rounding, &losesInfo);
++        rewriter.replaceOpWithNewOp<arith::ConstantOp>(
++            op, rewriter.getFloatAttr(type, value));
++        return success();
+       }
+     };
+ 
+@@ -2716,7 +2744,7 @@ public:
+         CmpFOp, FPToSIOp, SIToFPOp, DivFOp, math::SqrtOp>();
+ 
+     RewritePatternSet legalizePatterns(&getContext());
+-    legalizePatterns.add<DummyPattern>(&getContext());
++    legalizePatterns.add<TruncateConstant>(&getContext());
+     if (applyPartialConversion(getOperation(), target,
+                                std::move(legalizePatterns))
+             .failed())
+diff --git a/test/Conversion/SCFToCalyx/truncf-dynamic.mlir b/test/Conversion/SCFToCalyx/truncf-dynamic.mlir
+new file mode 100644
+index 0000000..c5c3708
+--- /dev/null
++++ b/test/Conversion/SCFToCalyx/truncf-dynamic.mlir
+@@ -0,0 +1,7 @@
++// RUN: not circt-opt --lower-scf-to-calyx %s 2>&1 | FileCheck %s
++
++// CHECK: failed to legalize operation 'arith.truncf'
++func.func @main(%x: f64) -> f32 {
++  %y = arith.truncf %x : f64 to f32
++  return %y : f32
++}
+diff --git a/test/Conversion/SCFToCalyx/truncf.mlir b/test/Conversion/SCFToCalyx/truncf.mlir
+new file mode 100644
+index 0000000..97886ac
+--- /dev/null
++++ b/test/Conversion/SCFToCalyx/truncf.mlir
+@@ -0,0 +1,12 @@
++// RUN: circt-opt --lower-scf-to-calyx %s | FileCheck %s
++
++// 1 + 2^-24 is halfway between two consecutive single-precision numbers.
++// CHECK-LABEL: calyx.component @main(
++// CHECK-DAG: calyx.constant @{{.*}} <1.000000e+00 : f32> : i32
++// CHECK-DAG: calyx.constant @{{.*}} <1.00000012 : f32> : i32
++func.func @main() -> (f32, f32) {
++  %c = arith.constant 1.000000059604644775390625 : f64
++  %even = arith.truncf %c : f64 to f32
++  %up = arith.truncf %c upward : f64 to f32
++  return %even, %up : f32, f32
++}
