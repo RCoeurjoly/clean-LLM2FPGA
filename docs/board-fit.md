@@ -50,10 +50,10 @@ frames, including the data, parity and modes of every placed RAM. On the
 model on **226 of 226** fixed inputs. The 844 predictions above belong
 to the earlier image.
 
-Build the complete image with
+The default package is `tinystories-1M-board-bitstream`. Build it with
 
 ```sh
-nix build .#tinystories-1M-board-bitstream
+nix build
 ```
 
 The image is `result/tinystories.bit`. To run the numerical replay without
@@ -506,7 +506,7 @@ image.
 | `board-bitstream` | `tinystories.bit`, SHA-256, resource, placement, timing and decoded frame reports, plus `reference.json` |
 
 The `direct-*` and `torchao-*` profiles continue to return full logit tensors.
-The default package remains `direct-netlist`. Their [RTL comparison](rtl-comparison.md)
+Their [RTL comparison](rtl-comparison.md)
 counts 878,598,784 allocated bits for the TorchAO implementation. The
 XC7K480T has 955 blocks of 36 Kib each, or 35,205,120 bits. An allocation
 alone cannot predict packing losses or routing feasibility. Device limits

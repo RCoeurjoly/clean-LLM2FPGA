@@ -148,7 +148,7 @@
           # boards? we have only one board target.
           // {
             inherit model-snapshot;
-            default = direct.stages.netlist;
+            default = boards."1M".stages.bitstream;
             tinystories-board-memory = pkgs.linkFarm "tinystories-board-memory" (
               pkgs.lib.mapAttrsToList (size: board: {
                 name = "${size}.json";

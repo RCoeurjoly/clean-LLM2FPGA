@@ -3,8 +3,8 @@
 Review of `trim` at `2fb6eed7` on 2026-12-29, for the YPCB XC7K480T.
 
 **The named 1M image passes frame verification but fails a reproducible
-rebuild. Plain `nix build` fails during lowering.** The original review
-was offline. The [844 recorded hardware predictions](board-fit.md#corrected-1m-hardware-run)
+rebuild. Plain `nix build` failed during lowering at the reviewed revision.**
+The original review was offline. The [844 recorded hardware predictions](board-fit.md#corrected-1m-hardware-run)
 belong to an older image.
 
 The first fix should be to require evidence that the FPGA accepted each
@@ -121,18 +121,21 @@ these preconditions in the valid board inputs tested. All five board
 programs use only i32 ↔ index casts in flat MLIR, explaining why their
 tests miss the widening case.
 
-### 4. The default package selects a broken profile
+### 4. The default package selected a broken profile
 
-[flake.nix](../flake.nix#L148-L151) sets `default = direct.stages.netlist`.
+At the reviewed revision, [flake.nix](../flake.nix#L148-L151) set
+`default = direct.stages.netlist`.
 `nix build --offline --no-link -L` reached the [Calyx emitter](../custom_toolchain/calyx/emit.py#L210)
 and failed on `%262 = arith.extf %261 : f32 to f64`. The named board build
 uses a different quantizer and schedule. A successful flake check did
 not catch this failure.
 
-Set `default = boards."1M".stages.bitstream`. Check that its `drvPath`
-equals that of `tinystories-1M-board-bitstream`. Decide whether the
-full-sequence comparison still warrants a supported public package. If it
-does, give it its own build check. Avoid silently narrowing FP64 operations.
+**Follow-up to finding 4.** Plain `nix build` now selects the same derivation
+as `tinystories-1M-board-bitstream`. The lowering issue remains in `direct-netlist`.
+
+Decide whether the full-sequence comparison still warrants a supported
+public package. If it does, give it its own build check. Avoid silently
+narrowing FP64 operations.
 I stopped a separate `torchao-core-rtl` probe as Calyx memory use grew
 past 9 GB. That profile reached Calyx emission. Its RTL build is unverified.
 
