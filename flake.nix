@@ -3,9 +3,9 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/master";
-    # Keep PyTorch 2.9 and Transformers 4 together for the exported decoder.
-    nixpkgs-llvm21.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixpkgs-circt.url = "github:NixOS/nixpkgs/master";
+    # The Torch-MLIR wheel needs Python 3.11. The decoder's numerical
+    # reference uses PyTorch 2.9.1 and Transformers 4.57.3.
+    nixpkgs-llvm21.url = "github:NixOS/nixpkgs/346dd96ad74dc4457a9db9de4f4f57dab2e5731d";
     gpt2-tokenizer = {
       url = "file+https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/tokenizer.json";
       flake = false;
@@ -14,18 +14,15 @@
       url = "file+https://github.com/llvm/torch-mlir-release/releases/download/dev-wheels/torch_mlir-20260401.769-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl";
       flake = false;
     };
-    # Synthesis tools and the Hugging Face fetcher use a newer release than the LLVM SDKs.
+    # Keep synthesis tools and the Hugging Face fetcher on the same release.
     nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     openxc7 = {
       url = "github:openXC7/toolchain-nix";
       inputs.flake-utils.follows = "flake-utils";
     };
-    # The packaging flake selects the matching CIRCT and LLVM sources.
-    circt-nix = {
-      url = "git+https://github.com/dtzSiFive/circt-nix?ref=main";
-      inputs.nixpkgs.follows = "nixpkgs-circt";
-    };
+    # Standalone CIRCT tools for the lowering experiments.
+    circt-nix.url = "git+https://github.com/dtzSiFive/circt-nix?ref=main";
   };
 
   outputs =
@@ -43,7 +40,9 @@
           pkgs = inputs.nixpkgs-synthesis.legacyPackages.${system};
         };
         synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
-        circtPackages = inputs.circt-nix.packages.${system};
+        # The Torch-MLIR wheel emits MLIR 23 memref alignment syntax.
+        # Keep mlir-opt and the C++ passes on the same SDK.
+        inherit (pkgs.llvmPackages_23) mlir libllvm;
         hardfloat = pkgs.callPackage ./custom_toolchain/hardfloat { };
         calyx = pkgs.callPackage ./custom_toolchain/calyx { inherit hardfloat; };
         tools = {
@@ -52,13 +51,11 @@
             wheel = inputs.torch-mlir-wheel;
             python = pkgsLlvm21.python311;
           };
-          graph-torch-mlir-sdk = circtPackages.mlir;
-          graph-circt = circtPackages.circt.override { enableSlang = false; };
-          graph-calyx-opt =
-            inputs.nixpkgs-circt.legacyPackages.${system}.callPackage ./custom_toolchain/calyx/passes.nix
-              {
-                inherit (circtPackages) mlir libllvm;
-              };
+          graph-torch-mlir-sdk = mlir;
+          graph-circt = inputs.circt-nix.packages.${system}.circt.override { enableSlang = false; };
+          graph-calyx-opt = pkgs.callPackage ./custom_toolchain/calyx/passes.nix {
+            inherit mlir libllvm;
+          };
           inherit calyx hardfloat;
           graph-calyx-backend = calyx;
           graph-yosys = synthesisPkgs.yosys;

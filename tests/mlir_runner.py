@@ -2,7 +2,6 @@
 
 import ctypes
 import os
-from pathlib import Path
 import subprocess
 
 from torch_mlir import ir
@@ -11,10 +10,9 @@ from torch_mlir.runtime import get_ranked_memref_descriptor
 
 
 def compile_mlir(source, *passes):
-    opt = Path(os.environ["MLIR_OPT"])
     llvm = subprocess.check_output(
         [
-            opt,
+            os.environ["MLIR_OPT"],
             *passes,
             "--promote-buffers-to-stack=max-alloc-size-in-bytes=4096",
             "--expand-strided-metadata",
@@ -28,11 +26,8 @@ def compile_mlir(source, *passes):
         text=True,
         timeout=180,
     )
-    runtime = opt.parents[1] / "lib/libmlir_c_runner_utils.so"
     with ir.Context():
-        engine = ExecutionEngine(
-            ir.Module.parse(llvm), opt_level=2, shared_libs=[str(runtime)]
-        )
+        engine = ExecutionEngine(ir.Module.parse(llvm), opt_level=2)
 
     def run(*tensors):
         # MLIR creates fresh descriptor classes. Using void pointers keeps

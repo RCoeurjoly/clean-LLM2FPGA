@@ -152,8 +152,14 @@ and a CPU replay. We did not run a modified bitstream on the FPGA.
 
 ** CIRCT replacement review
 
-Keep =mlir_to_calyx.py= and MLIR's memory flattening. On 2026-12-29 at =0eb4a06a=
-we tested the official [[https://github.com/llvm/circt/releases/tag/firtool-1.144.0][CIRCT 1.144.0]] (pinned version) and [[https://github.com/llvm/circt/releases/tag/firtool-1.166.1][1.166.1]] releases.
+The [[file:../pipeline/mlir/default.nix][FPGA pipeline]] uses Nixpkgs' MLIR 23 for =mlir-opt= and the C++ passes.
+The [[file:../custom_toolchain/calyx/mlir_to_calyx.py][Python emitter]] writes Calyx directly. =nix build .#graph-circt= provides
+CIRCT separately for the experiments below. Its MLIR 24 rejects the
+=alignment= syntax that the Torch-MLIR wheel emits for =memref.global=
+and =memref.alloc=.
+
+On 2026-12-29 at =0eb4a06a= we tested the official
+[[https://github.com/llvm/circt/releases/tag/firtool-1.144.0][CIRCT 1.144.0]] and [[https://github.com/llvm/circt/releases/tag/firtool-1.166.1][1.166.1]] releases.
 Neither lowered any of the five board models to Calyx. The [[https://github.com/llvm/circt/blob/92f2ad22f0bd7fac1ae0006109aae1713b03226b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp#L345-L370][upstream pass]]
 at =92f2ad22= was byte-identical to 1.166.1. No candidate reached fit,
 timing or FPGA verification.
@@ -272,8 +278,8 @@ crashed. Matching bank descriptions cannot establish correct addresses.
 
 The [[file:../custom_toolchain/circt/repro.mlir][six small reproducers]] run with stock CIRCT. Each patch includes a
 regression test. They apply separately or together to upstream =3112d2c4=
-and =firtool-1.166.1=. Patches 2, 5 and 6 need rebasing for our 1.144.0 pin.
-The FPGA build still uses the original toolchain.
+and =firtool-1.166.1=. Patches 2, 5 and 6 need rebasing for 1.144.0.
+The FPGA build uses none of these patches.
 
 | Patch | Behavior checked |
 |-------+------------------|

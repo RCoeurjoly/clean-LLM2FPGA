@@ -104,7 +104,10 @@ let
         --buffer-loop-hoisting --loop-invariant-code-motion --canonicalize --cse \
         --arith-unsigned-when-equivalent \
         --scf-for-to-while -o loops.mlir
-      ${mlir}/bin/mlir-opt loops.mlir --flatten-memref --lower-affine --canonicalize --cse -o "$out/model.mlir"
+      # MLIR 23.1 can fold comparisons and selects back into integer min/max.
+      # Expand them after the last canonicalization for the Calyx emitter.
+      ${mlir}/bin/mlir-opt loops.mlir --flatten-memref --lower-affine \
+        --canonicalize --cse --arith-expand -o "$out/model.mlir"
     '';
 
     calyx = emitCalyx "${flat}/model.mlir";
