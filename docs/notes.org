@@ -1,5 +1,5 @@
 #+title: Compiler constraints and review order
-#+todo: TODO_NEXT | DONE
+#+todo: TODO(t) TODO_NEXT(n) | DONE(d)
 
 * What we need to preserve
 
@@ -20,7 +20,10 @@ feed expected predictions into the compiler.
   in lintable files. Tests consume build outputs. Building the bitstream
   must not invoke tests or require their outputs. Tool errors stay fatal.
 
-* TODO_NEXT Review by risk [2/5]
+* TODO_NEXT Review by risk [2/30]
+:PROPERTIES:
+:COOKIE_DATA: todo recursive
+:END:
 
 Human review is the bottleneck. Start with a wrong answer that could
 still pass. Ask Codex to trace one assumption to the first independent
@@ -28,20 +31,113 @@ check, reproduce a failure, then propose the smallest diff. Review the
 input, expected result and failing test before the fix. Leave unrelated
 cleanup for another diff. Track reading in [[file:review-progress.org][review progress]].
 
-1. [ ] Reduce custom RTL and compiler passes.
-   Review [[file:../pipeline/rtl/model_top.sv][model_top]], [[file:../pipeline/rtl/model_memory.sv][model_memory]] and the
-   [[file:../custom_toolchain/calyx/primitives/][floating-point wrappers]]. Try one upstream replacement at a time.
-   Check latency, initialization and numerical results.
-2. [X] [[*Assertion lowering][Remove the C++ assertion loop]]. Check upstream support,
-   all five board sizes and a runtime assertion that must survive.
-3. [X] [[*Signed-cast review][Review the signed-cast patch]]. Check the emitter against LLVM,
-   test the regression with faulty RTL and compare the 1M Calyx output.
-4. [ ] Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]. Keep the frame data needed
-   for independent verification. Changing only a test should leave the
-   bitstream derivation unchanged. Save the pack report before testing fit.
-5. [ ] [[*Evidence for a board run][Review the current bitstream logs]]. Match the derivation to the
-   image, trace warnings through Calyx, Yosys, routing and assembly, and
-   record timing and utilization. Keep hardware evidence tied to that image.
+Use =TAB= to fold a domain and =C-c C-t= on a task to change its state.
+Counts include the tasks below each heading. Mark a review done when
+the change is verified or the reason to keep the code is documented.
+
+** [#A] Reduce custom tooling [2/28]
+
+Review domains in order of risk. Start with [[*Why Calyx emission comes first][Calyx emission]], then board
+memory and floating-point RTL. The exact PyTorch replay covers the
+earlier preparation and Torch-MLIR passes. Review packaging last unless
+a dependency or flag changes numerical behavior or disables a check.
+
+*** [#A] Custom RTL and compiler passes [2/22]
+
+Try one upstream replacement at a time. Check latency, initialization
+and numerical results.
+
+**** [#A] Calyx emission [1/4]
+***** TODO_NEXT [#A] Check whether upstream CIRCT can replace [[file:../custom_toolchain/calyx/emit.py][emit.py]] entirely
+Try CIRCT's SCF-to-Calyx lowering on the flat MLIR for all five sizes.
+Record the first unsupported operation or interface with a minimal
+reproducer. If lowering succeeds, check the memory layout and the
+[[*Why Calyx emission comes first][tie-breaking case]] before checking 1M fit and [[*Evidence for a board run][FPGA predictions]].
+***** TODO Compare [[file:../custom_toolchain/calyx/emit.py::def arithmetic][arithmetic and operator sharing]] with CIRCT
+***** TODO Compare [[file:../custom_toolchain/calyx/emit.py::def loop][loop control]] and [[file:../custom_toolchain/calyx/emit.py::def access][memory handshakes]] with CIRCT
+***** DONE [[*Signed-cast review][Review and fix signed index casts]]
+
+**** Board RTL [0/2]
+Keep [[file:../pipeline/rtl/ypcb.sv][ypcb.sv]] as the board-top exception. Check initialization, read latency
+and back-to-back requests before replacing either wrapper.
+***** TODO Replace [[file:../pipeline/rtl/model_memory.sv][model_memory]] with a Calyx sequential memory
+***** TODO Review [[file:../pipeline/rtl/model_top.sv][model_top]] host access and [[file:../pipeline/rtl/images.py][generated bank declarations]]
+
+**** Calyx floating-point RTL [0/2]
+Check each primitive against its [[file:../custom_toolchain/calyx/primitives/math.futil][Calyx interface]] and verify when =done=
+signals a valid result.
+***** TODO Compare [[file:../custom_toolchain/calyx/primitives/float_fma.sv][fused multiply-add]] with upstream Calyx
+***** TODO Compare [[file:../custom_toolchain/calyx/primitives/float_div_sqrt.sv][division and square root]] with upstream Calyx
+
+**** Calyx preparation passes [1/6]
+***** DONE [[*Assertion lowering][Remove the C++ assertion loop]]
+***** TODO Replace [[file:../custom_toolchain/calyx/passes/PrepareMath.cpp][math expansion and floor rewriting]] with upstream passes
+***** TODO Check upstream rounding against [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::math::RoundEvenOp][round-to-nearest-even]]
+***** TODO Review [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::arith::MinimumFOp][min and max]] for NaNs and signed zero
+***** TODO Review remaining [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][constant, sign and Boolean conversions]]
+***** TODO Retire the [[file:../custom_toolchain/calyx/passes/Driver.cpp][pass driver]] when upstream tools cover both passes
+
+**** Torch-MLIR import [0/3]
+***** TODO Test upstream [[file:../custom_toolchain/torch-mlir/import_torch.py::def freeze_buffers][buffer freezing]]
+***** TODO Check which [[file:../custom_toolchain/torch-mlir/import_torch.py::def quantization_decompositions][quantization decompositions]] are still needed
+***** TODO Retire the [[file:../custom_toolchain/torch-mlir/import_torch.py::aten.reciprocal][reciprocal decomposition]] when upstream handles zero correctly
+
+**** Torch-MLIR lowering [0/5]
+***** TODO Compare [[file:../custom_toolchain/torch-mlir/passes/lower.py::def lower][pass selection]] and [[file:../custom_toolchain/torch-mlir/passes/lower.py::def bufferize][bufferization]] with the upstream pipeline
+***** TODO Review [[file:../custom_toolchain/torch-mlir/passes/lower.py::def contract_bmm][batched matrix multiplication fusion]] and [[file:../custom_toolchain/torch-mlir/passes/lower.py::def materialize_inputs][input materialization]]
+***** TODO Check upstream LayerNorm against the [[file:../custom_toolchain/torch-mlir/passes/reductions.py::def layer_norm][local reduction order]]
+***** TODO Check upstream softmax against the [[file:../custom_toolchain/torch-mlir/passes/reductions.py::def softmax][local reduction order]]
+***** TODO Compare upstream exp and tanh with the [[file:../custom_toolchain/torch-mlir/passes/sleef.mlir][SLEEF kernels]] and retain their [[file:../custom_toolchain/torch-mlir/passes/LICENSE][license]] while used
+
+*** Custom packaging [0/6]
+
+**** PyTorch dependencies [0/2]
+***** TODO Replace the [[file:../custom_toolchain/torchao/default.nix][TorchAO wheel]] when nixpkgs supplies the required INT8 configuration
+***** TODO Replace the [[file:../custom_toolchain/torch-mlir/default.nix][Torch-MLIR wheel packaging]] and verify the Python execution engine
+
+**** Calyx and HardFloat [0/3]
+***** TODO Check whether upstream [[file:../custom_toolchain/calyx/default.nix][Calyx packaging]] installs the float primitives and finds HardFloat
+***** TODO Replace the [[file:../custom_toolchain/hardfloat/default.nix][HardFloat source package]] with an upstream package
+***** TODO Remove the [[file:../custom_toolchain/calyx/passes.nix][pass derivation]] and [[file:../custom_toolchain/calyx/passes/CMakeLists.txt][CMake build]] with the last local pass
+
+**** OpenXC7 [0/1]
+***** TODO Replace [[file:../custom_toolchain/openxc7/default.nix][single-die chip database generation]] with an upstream output
+
+** TODO Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]
+
+Keep the frame data needed for independent verification. Changing only
+a test should leave the bitstream derivation unchanged. Save the pack
+report before testing fit.
+
+** TODO [[*Evidence for a board run][Review the current bitstream logs]]
+
+Match the derivation to the image, trace warnings through Calyx, Yosys,
+routing and assembly, and record timing and utilization. Keep hardware
+evidence tied to that image.
+
+** Why Calyx emission comes first
+
+The [[file:../tests/test_board_exact.py::def test_scheduled_model_matches_pytorch][bit-exact PyTorch comparison]] runs flat MLIR on the CPU. Only afterward
+does the [[file:../pipeline/mlir/default.nix::emitCalyx =][pipeline]] invoke the 274-line emitter to choose bit widths, share
+arithmetic units and schedule loops and memory accesses. A mistake here
+can survive every numerical replay. The FPGA exposes only the winner.
+
+On 2026-12-29 at =c784a3f6=, the [[file:../pipeline/mlir/link.py::def scan][vocabulary scan]] kept the first maximum
+among 50,257 logits, as PyTorch does. In a temporary four-score RTL
+simulation we changed the [[file:../custom_toolchain/calyx/emit.py::185][emitted comparison]] from strict greater-than to
+greater-than-or-equal. The injected fault kept the last maximum instead.
+
+| Scores        | PyTorch index | Current RTL | Faulty RTL |
+|---------------+---------------+-------------+------------|
+| [-1, 2, 1, 0] |             1 |           1 |          1 |
+| [-1, 2, 2, 0] |             1 |           1 |          2 |
+
+The [[file:../tests/arithmetic.mlir][arithmetic regression]] contains no floating-point comparison and
+produced identical Calyx with the fault. All 226 fixed 1M predictions
+had a unique maximum in the [[file:../tests/board_vectors.py::def replay][tied INT8 PyTorch replay]]. A fault confined
+to breaking ties in the final scan would therefore escape those vectors.
+The current emitter passed both examples. This was a small RTL probe
+and a CPU replay. We did not run a modified bitstream on the FPGA.
 
 ** Assertion lowering
 
