@@ -259,8 +259,10 @@ class Lower:
                 self.values[op.result] = self.values[op.source]
             elif isinstance(op, (memref.LoadOp, memref.StoreOp)):
                 self.access(op, control)
-            else:
+            elif len(op.results) == 1:
                 self.values[op.result] = self.arithmetic(op, control)
+            else:
+                raise ValueError(f"unsupported operation: {op}")
         raise ValueError("missing terminator")
 
 

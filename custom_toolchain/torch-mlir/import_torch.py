@@ -54,6 +54,8 @@ if __name__ == "__main__":
     with torch.no_grad():
         program = freeze_buffers(torch.export.load(sys.argv[1]))
         table = fx.get_decomposition_table() | quantization_decompositions()
+        # Torch-MLIR guards reciprocal against zero. PyTorch uses IEEE division.
+        table[torch.ops.aten.reciprocal.default] = lambda x: torch.ones_like(x) / x
         module = fx.export_and_import(
             program, output_type="raw", decomposition_table=table
         )

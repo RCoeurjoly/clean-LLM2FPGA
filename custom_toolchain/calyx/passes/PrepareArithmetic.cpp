@@ -1,8 +1,6 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
-#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
-#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/DialectResourceBlobManager.h"
 #include "mlir/IR/PatternMatch.h"
@@ -20,8 +18,7 @@ struct PrepareArithmetic
     return "Legalize arithmetic for Calyx";
   }
   void getDependentDialects(DialectRegistry &registry) const final {
-    registry
-        .insert<arith::ArithDialect, memref::MemRefDialect, scf::SCFDialect>();
+    registry.insert<arith::ArithDialect, memref::MemRefDialect>();
   }
   void runOnOperation() final {
     IRRewriter b(&getContext());
@@ -123,19 +120,6 @@ struct PrepareArithmetic
         }
         auto result = arith::BitcastOp::create(b, loc, resultType, bits);
         b.replaceOp(op, result.getResult());
-      } else if (auto assertion = dyn_cast<cf::AssertOp>(op)) {
-        // An assertion failure halts the accelerator: the invocation cannot
-        // finish.
-        auto one = arith::ConstantIntOp::create(b, loc, 1, 1);
-        auto failed = arith::XOrIOp::create(b, loc, assertion.getArg(), one);
-        auto loop = scf::WhileOp::create(b, loc, TypeRange{}, ValueRange{});
-        auto &before = loop.getBefore().emplaceBlock();
-        b.setInsertionPointToStart(&before);
-        scf::ConditionOp::create(b, loc, failed, ValueRange{});
-        auto &after = loop.getAfter().emplaceBlock();
-        b.setInsertionPointToStart(&after);
-        scf::YieldOp::create(b, loc);
-        b.eraseOp(op);
       }
     });
   }

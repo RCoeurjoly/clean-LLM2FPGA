@@ -20,7 +20,7 @@ feed expected predictions into the compiler.
   in lintable files. Tests consume build outputs. Building the bitstream
   must not invoke tests or require their outputs. Tool errors stay fatal.
 
-* TODO_NEXT Review by risk [1/5]
+* TODO_NEXT Review by risk [2/5]
 
 Human review is the bottleneck. Start with a wrong answer that could
 still pass. Ask Codex to trace one assumption to the first independent
@@ -28,22 +28,44 @@ check, reproduce a failure, then propose the smallest diff. Review the
 input, expected result and failing test before the fix. Leave unrelated
 cleanup for another diff. Track reading in [[file:review-progress.org][review progress]].
 
-1. [X] [[*Signed-cast review][Review the signed-cast patch]]. Check the emitter against LLVM,
+1. [ ] Reduce custom RTL and compiler passes.
+   Review [[file:../pipeline/rtl/model_top.sv][model_top]], [[file:../pipeline/rtl/model_memory.sv][model_memory]] and the
+   [[file:../custom_toolchain/calyx/primitives/][floating-point wrappers]]. Try one upstream replacement at a time.
+   Check latency, initialization and numerical results.
+2. [X] [[*Assertion lowering][Remove the C++ assertion loop]]. Check upstream support,
+   all five board sizes and a runtime assertion that must survive.
+3. [X] [[*Signed-cast review][Review the signed-cast patch]]. Check the emitter against LLVM,
    test the regression with faulty RTL and compare the 1M Calyx output.
-2. [ ] Review [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::126][assertion lowering]] separately. For a runtime =x > 1=
-   assertion followed by a store, canonicalization leaves an unconditional
-   store. Preserve failure or reject an unprovable assertion. Check the
-   42 assertions in the 1M decoder loops before changing this pass.
-3. [ ] Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]. Keep the frame data needed
+4. [ ] Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]. Keep the frame data needed
    for independent verification. Changing only a test should leave the
    bitstream derivation unchanged. Save the pack report before testing fit.
-4. [ ] Reduce custom RTL and compiler passes. Start with [[file:../pipeline/rtl/model_top.sv][model_top]],
-   [[file:../pipeline/rtl/model_memory.sv][model_memory]] and the [[file:../custom_toolchain/calyx/primitives/][floating-point wrappers]]. Try the upstream
-   equivalent for one component at a time. Check latency, initialization
-   and numerical results. Apply the same removal test to each local pass.
 5. [ ] [[*Evidence for a board run][Review the current bitstream logs]]. Match the derivation to the
    image, trace warnings through Calyx, Yosys, routing and assembly, and
    record timing and utilization. Keep hardware evidence tied to that image.
+
+** Assertion lowering
+
+At =252c36d3= the [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][C++ pass]] replaced a failed =cf.assert= with an empty
+loop. Canonicalization removed the loop, so even a store guarded by a
+runtime =x > 1= assertion ran unconditionally.
+
+All five board decoders had 42 checks introduced by [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/TorchToLinalg/Uncategorized.cpp#L1731-L1748][Torch-MLIR's reciprocal lowering]].
+The pinned optimization passes left all 42 in place. [[https://github.com/llvm/llvm-project/blob/7a13fba328d223534e894051f66a9a8f23d171c1/mlir/lib/Dialect/ControlFlow/IR/ControlFlowOps.cpp#L76-L84][MLIR can fold a true assertion]].
+Its LLVM backend can call =abort=. The pinned CIRCT SCF-to-Calyx pass
+rejected the runtime assertion.
+
+On 2026-12-29 we removed the loop. The [[file:../custom_toolchain/torch-mlir/import_torch.py::58][importer]] now uses the PyTorch
+decomposition table to express reciprocal as =torch.ones_like(x) / x=.
+[[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/TorchToLinalg/Uncategorized.cpp#L1343-L1362][Torch-MLIR lowers tensor division]] directly. This avoids generating those
+guards. A true assertion compiled. False and runtime assertions stopped
+[[file:../custom_toolchain/calyx/emit.py::265][Calyx emission]]. The standalone =direct= and =torchao= profiles now stop
+on unresolved index bounds.
+
+With unchanged pins, all five sizes reached
+RTL. Each MLIR replay matched tied PyTorch on 11,358,082 logits, cache
+updates and 226 winners. The three changed files lost 11 code lines by
+=cloc=. The generated RTL changed and 1M gained 256 bytes of scratch space.
+Fit, timing and FPGA execution still need verification for this design.
 
 ** Signed-cast review
 
