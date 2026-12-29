@@ -3,7 +3,7 @@
 import io
 import unittest
 
-from pipeline.rtl.verify_frames import (
+from verify_frames import (
     check_controls,
     check_init,
     check_mode,

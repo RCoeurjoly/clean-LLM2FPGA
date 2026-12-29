@@ -89,7 +89,7 @@ rec {
         xc7frames2bit --part_name ${part} --part_file ${db}/${part}/part.yaml \
           --frm_file model.frm --output_file "$out/tinystories.bit"
         bitread --part_file ${db}/${part}/part.yaml -o decoded "$out/tinystories.bit"
-        ${pkgs.python3}/bin/python ${./verify_frames.py} model.frm decoded \
+        ${pkgs.python3}/bin/python ${../../tests/verify_frames.py} model.frm decoded \
           ${db} ${rtl} ${netlist}/model.json.gz "$out/placement.json" \
           | tee "$out/verification.log"
         cd "$out"

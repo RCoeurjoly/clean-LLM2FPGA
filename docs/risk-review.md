@@ -55,14 +55,14 @@ and hardware execution as separate results.
 ### 1. The host can report success without a fresh prediction
 
 [The wrapper](../pipeline/rtl/ypcb.sv#L124-L149) latches a busy response for
-an accepted command. [The client](../pipeline/rtl/infer.py#L24-L43) accepts
+an accepted command. [The client](../tests/infer.py#L24-L43) accepts
 an immediate idle response with a plausible length and token. After a
 restart, the previous length can already be one.
 
 I reproduced this with `list(predictions(lambda _: 0xa1010962, [50256], 1))`.
 The client returned 2402 instead of 628. A synthetic replay with the first
 busy acknowledgement missing and all expected IDs supplied still scored
-226/226 in [the verifier](../pipeline/rtl/verify_board.py#L14-L35).
+226/226 in [the verifier](../tests/verify_board.py#L14-L35).
 As a control, I restored the acknowledgement and flipped one bit of the
 first winner. The score fell to 225/226.
 
@@ -213,7 +213,7 @@ The board application **is specific to a GPT-Neo interface**. It assumes
 [export](../pipeline/pytorch/board.py#L112-L140),
 [linker](../pipeline/mlir/link.py#L51-L69),
 [image writer](../pipeline/rtl/images.py#L9-L18) and
-[frame checker](../pipeline/rtl/verify_frames.py#L239-L266). Derive the
+[frame checker](../tests/verify_frames.py#L239-L266). Derive the
 bank layout once from named tensors and the exported signature. Keep an
 independent test that swaps two same-shaped banks and checks for a mismatch.
 
@@ -260,7 +260,7 @@ the condition for deleting it. Recheck that example when updating the pin.
    parses a printed type and can silently miss a match after a printer
    change. Prefer type accessors or test this boundary explicitly.
    [images.py](../pipeline/rtl/images.py#L48-L62) generates SV macros from
-   metadata. [The frame verifier](../pipeline/rtl/verify_frames.py#L168-L174)
+   metadata. [The frame verifier](../tests/verify_frames.py#L168-L174)
    replaces `x` with `0` in netlist data. Under a literal ban on substitution,
    decode these bits explicitly and fail on unknowns in live weights.
 3. **Keep Nix responsible for dependencies and commands.** Extract the

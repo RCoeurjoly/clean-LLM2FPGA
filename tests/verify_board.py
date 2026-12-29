@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from pipeline.rtl.infer import openocd, transactions, user1
+from infer import openocd, transactions, user1
 
 
 def verify(scan, cases, report):

@@ -380,7 +380,7 @@ MLIR replay, every logit and all 6,752 sets of block outputs matched
 the reference bit patterns, including hidden values, keys, values,
 activation codes and scales.
 
-The [verification client](../pipeline/rtl/verify_board.py) replayed all 226
+The [verification client](../tests/verify_board.py) replayed all 226
 fixed inputs in 1,228.65 seconds. Individual requests took 5.416 to
 5.469 seconds, averaging 5.435 seconds with JTAG polling. An independent
 check compared the changes in the raw OpenOCD replies with the expected
@@ -807,7 +807,7 @@ Reproduce the 1M calibration comparison with
 `nix build -L .#tinystories-1M-board-check --no-link` or read the cached
 output with `nix log .#tinystories-1M-board-check`.
 
-The [frame checker](../pipeline/rtl/verify_frames.py) compares the configuration
+The [frame checker](../tests/verify_frames.py) compares the configuration
 words assembled from FASM with the output of OpenXC7 `bitread`. It allows
 only zero-filled extra frames. Using the placement recorded by nextpnr and
 the device database, it checks data, parity, active widths and clocking

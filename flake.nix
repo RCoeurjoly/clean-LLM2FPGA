@@ -171,7 +171,7 @@
               export BOARD_TOKENIZER=${tokenizer} BOARD_OPENOCD=${tools.openocd}/bin/openocd
               exec ${
                 pkgsLlvm21.python311.withPackages (ps: [ ps.tokenizers ])
-              }/bin/python ${./pipeline/rtl/infer.py} "$@"
+              }/bin/python ${./tests/infer.py} "$@"
             '';
           };
         checks = {

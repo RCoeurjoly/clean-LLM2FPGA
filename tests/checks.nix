@@ -32,8 +32,8 @@ let
         touch "$out"
       '';
   host = [
-    ../pipeline/rtl/infer.py
-    ../pipeline/rtl/verify_board.py
+    ./infer.py
+    ./verify_board.py
   ];
   vectors = scripts ++ [ ./board_vectors.py ];
   modelEnv = {
@@ -76,15 +76,13 @@ in
   inherit reference;
   board-host = check "tinystories-board-host" "test_infer" host (_: { });
   verify = pkgs.writeShellScriptBin "board-verify" ''
-    export PYTHONPATH=${source host} BOARD_REFERENCE=${reference}
+    export PYTHONPATH=${source host}/tests BOARD_REFERENCE=${reference}
     export BOARD_OPENOCD=${tools.openocd}/bin/openocd
     exec ${
       pkgs.python311.withPackages (ps: [ ps.tokenizers ])
-    }/bin/python -P -m pipeline.rtl.verify_board "$@"
+    }/bin/python -P -m verify_board "$@"
   '';
-  frames = check "tinystories-frame-check" "test_frames" [ ../pipeline/rtl/verify_frames.py ] (
-    _: { }
-  );
+  frames = check "tinystories-frame-check" "test_frames" [ ./verify_frames.py ] (_: { });
   finite = pkgs.runCommand "tinystories-board-math.mlir" { } ''
     set -o pipefail
     opt=${tools.graph-torch-mlir-sdk}/bin/mlir-opt

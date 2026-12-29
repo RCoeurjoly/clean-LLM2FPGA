@@ -8,9 +8,8 @@ from io import StringIO
 from subprocess import Popen
 from unittest.mock import Mock, patch
 
-from pipeline.rtl import infer
-from pipeline.rtl.infer import generate
-from pipeline.rtl.verify_board import verify
+import infer
+from verify_board import verify
 
 ONCE = {"input": [7454], "tied": [2402], "torchao": [2402], "fp32": [2402]}
 
@@ -64,7 +63,7 @@ class User1Tests(unittest.TestCase):
 
         def replay(*busy):
             replies = [*first, idle, *busy, 0xA1020101]
-            return generate(Mock(side_effect=replies), [7454], 2)
+            return infer.generate(Mock(side_effect=replies), [7454], 2)
 
         ack = 0xA1810962
         self.assertEqual(replay(ack, ack), [7454, 2402, 257])
@@ -79,4 +78,4 @@ class User1Tests(unittest.TestCase):
             patch("time.monotonic", side_effect=[0, 61]),
             self.assertRaises(TimeoutError),
         ):
-            generate(scan, [7454], 1)
+            infer.generate(scan, [7454], 1)
