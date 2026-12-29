@@ -77,6 +77,7 @@ in
   board-host = check "tinystories-board-host" "test_infer" host (_: { });
   verify = pkgs.writeShellScriptBin "board-verify" ''
     export PYTHONPATH=${source host} BOARD_REFERENCE=${reference}
+    export BOARD_OPENOCD=${tools.openocd}/bin/openocd
     exec ${
       pkgs.python311.withPackages (ps: [ ps.tokenizers ])
     }/bin/python -P -m pipeline.rtl.verify_board "$@"

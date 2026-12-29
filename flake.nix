@@ -47,6 +47,7 @@
         hardfloat = pkgs.callPackage ./custom_toolchain/hardfloat { };
         calyx = pkgs.callPackage ./custom_toolchain/calyx { inherit hardfloat; };
         tools = {
+          inherit (pkgs) openocd;
           graph-torch-mlir = pkgsLlvm21.callPackage ./custom_toolchain/torch-mlir {
             wheel = inputs.torch-mlir-wheel;
             python = pkgsLlvm21.python311;
@@ -154,7 +155,7 @@
                 path = board.stages.memory;
               }) boards
             );
-            inherit (pkgs) openfpgaloader openocd;
+            inherit (pkgs) openfpgaloader;
             board-ports = boards."1M".checks.ports;
             board-sweep = boards."1M".checks.exact.overrideAttrs {
               name = "tinystories-1m-board-sweep";
@@ -163,7 +164,7 @@
             board-reference = boards."1M".checks.reference;
             board-verify = boards."1M".checks.verify;
             board-infer = pkgs.writeShellScriptBin "board-infer" ''
-              export BOARD_TOKENIZER=${tokenizer}
+              export BOARD_TOKENIZER=${tokenizer} BOARD_OPENOCD=${tools.openocd}/bin/openocd
               exec ${
                 pkgsLlvm21.python311.withPackages (ps: [ ps.tokenizers ])
               }/bin/python ${./pipeline/rtl/infer.py} "$@"

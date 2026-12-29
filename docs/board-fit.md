@@ -886,26 +886,24 @@ nix run .#openfpgaloader -- -c digilent_hs3 --freq 6000000 \
   --write-sram result-board/tinystories.bit
 ```
 
-Start the local OpenOCD server in a separate terminal and stop it with
-Ctrl+C when finished.
-
-```sh
-nix run .#openocd -- -f interface/ftdi/digilent_jtag_hs3.cfg \
-  -c 'transport select jtag' -c 'adapter speed 1000' -c 'bindto 127.0.0.1' \
-  -c 'gdb_port disabled' -c 'telnet_port disabled' -c 'tcl_port 6666' \
-  -f cpld/xilinx-xc7.cfg -c init
-```
-
 ## Using an already configured FPGA
 
-Use the board's correct adapter configuration and OpenOCD's
-`cpld/xilinx-xc7.cfg` with the default `xc7.tap` name. The client expects a
-local [OpenOCD Tcl server](https://openocd.org/doc/html/Tcl-Scripting-API.html)
-on port 6666. It checks the IDCODE, selects USER1 and sends token IDs.
-It never loads a bitstream or writes flash.
+With the 1M design loaded and the JTAG-HS3 connected, run the full
+comparison against the tied INT8 PyTorch reference from the same revision.
 
-Run a fixed comparison against the same revision that built the bitstream.
-The default checks 34 positions. `--all` includes the six calibration windows.
+```sh
+nix run .#board-verify -- --all
+```
+
+Both `board-verify` and `board-infer` reuse an OpenOCD Tcl server on
+`127.0.0.1:6666` if available. If the connection is refused, they start
+the pinned OpenOCD over a private pipe and stop it on exit. Both clients
+check the IDCODE, select USER1 and send token IDs. Neither programs the
+FPGA or writes flash. Run one client at a time.
+
+The default checks 34 positions. `--all` includes six calibration windows
+for 226 positions in about 16 minutes. To compare the reference files
+and save a transcript, use the commands below.
 The TSV records all three references, elapsed time and the raw USER1
 acknowledgement (`ack`) and completion (`status`) words. A mismatch or
 protocol error results in a nonzero exit status.
@@ -930,7 +928,23 @@ is fed back. For a prompt of length P, request at most 33 − P output tokens.
 Each invocation starts a new context and prints the text when generation
 finishes. Add `--trace` to print each input ID, predicted ID and elapsed
 time to standard error as it completes. Times include JTAG polling.
-Use `--port` to match a nondefault OpenOCD Tcl port.
+
+### Optional external OpenOCD server
+
+Use `--port 6666` (or another local port) to require an existing
+[OpenOCD Tcl server](https://openocd.org/doc/html/Tcl-Scripting-API.html)
+and disable automatic startup. For a different adapter, select its
+interface configuration and keep the `xc7.tap` name. To manage the HS3
+server manually, run this in another terminal and stop it with Ctrl+C.
+
+```sh
+nix run .#openocd -- -f interface/ftdi/digilent_jtag_hs3.cfg \
+  -c 'transport select jtag' -c 'adapter speed 1000' -c 'bindto 127.0.0.1' \
+  -c 'gdb_port disabled' -c 'telnet_port disabled' -c 'tcl_port 6666' \
+  -f cpld/xilinx-xc7.cfg -c init
+```
+
+### USER1 protocol
 
 USER1 is instruction `0x02` in the six-bit IR, per [AMD UG470](https://docs.amd.com/api/khub/documents/FOs3lXmlcWxBhTIFxVKyGA/content#page=161).
 Use [32-bit DR scans](https://openocd.org/doc/html/JTAG-Commands.html) LSB

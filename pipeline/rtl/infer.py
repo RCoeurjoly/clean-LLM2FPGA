@@ -1,10 +1,12 @@
-"""Generate text on a configured YPCB through the local OpenOCD Tcl server."""
+"""Generate text on a configured YPCB through OpenOCD."""
 
 import argparse
 import os
 import socket
+import subprocess
 import sys
 import time
+from contextlib import contextmanager
 
 from tokenizers import Tokenizer
 
@@ -78,6 +80,43 @@ def generate(scan, prompt, steps, *, trace=None):
     return result
 
 
+@contextmanager
+def openocd(port):
+    """Reuse a local server or run OpenOCD privately on the JTAG-HS3."""
+    try:
+        conn = socket.create_connection(("127.0.0.1", port or 6666), timeout=10)
+    except ConnectionRefusedError as error:
+        if port is not None:
+            raise ConnectionError(
+                f"Cannot reach OpenOCD at 127.0.0.1:{port}"
+            ) from error
+    else:
+        with conn:
+            yield conn
+        return
+
+    # OpenOCD's Tcl pipe uses the same framing as its TCP server.
+    command = [
+        os.environ.get("BOARD_OPENOCD", "openocd"),
+        "-f",
+        "interface/ftdi/digilent_jtag_hs3.cfg",
+        "-c",
+        "transport select jtag; adapter speed 1000",
+        "-f",
+        "cpld/xilinx-xc7.cfg",
+        "-c",
+        "gdb_port disabled; telnet_port disabled; tcl_port pipe; init; log_output /dev/null",
+    ]
+    conn, child = socket.socketpair()
+    with conn, child, subprocess.Popen(command, stdin=child, stdout=child) as server:
+        child.close()
+        conn.settimeout(10)
+        try:
+            yield conn
+        finally:
+            server.terminate()
+
+
 def user1(conn):
     def command(text):
         conn.sendall(text.encode() + b"\x1a")
@@ -105,26 +144,24 @@ def main(argv=None):
     parser.add_argument(
         "-n", type=int, default=4, help="number of greedy output tokens"
     )
-    parser.add_argument("--port", type=int, default=6666, help="local OpenOCD Tcl port")
+    parser.add_argument(
+        "--port", type=int, help="require an existing local OpenOCD Tcl server"
+    )
     parser.add_argument(
         "--trace",
         action="store_true",
         help="print token IDs and elapsed time to stderr",
     )
     args = parser.parse_args(argv)
-    if not 1 <= args.port <= 65535:
+    if args.port is not None and not 1 <= args.port <= 65535:
         parser.error("use an OpenOCD port between 1 and 65535")
     tokenizer = Tokenizer.from_file(os.environ["BOARD_TOKENIZER"])
     ids = tokenizer.encode(args.prompt, add_special_tokens=False).ids
     try:
-        with socket.create_connection(("127.0.0.1", args.port), timeout=10) as conn:
+        with openocd(args.port) as conn:
             output = generate(
                 user1(conn), ids, args.n, trace=sys.stderr if args.trace else None
             )
-    except ConnectionRefusedError:
-        parser.exit(
-            1, f"Cannot reach the OpenOCD Tcl server at 127.0.0.1:{args.port}\n"
-        )
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"board-infer failed with {error}\n")
     print(tokenizer.decode(output, skip_special_tokens=False))

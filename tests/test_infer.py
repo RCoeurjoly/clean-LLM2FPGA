@@ -1,14 +1,45 @@
 """Replay USER1 replies without a JTAG adapter."""
 
 import csv
+import os
+import socket
 import unittest
 from io import StringIO
+from subprocess import Popen
 from unittest.mock import Mock, patch
 
+from pipeline.rtl import infer
 from pipeline.rtl.infer import generate
 from pipeline.rtl.verify_board import verify
 
 ONCE = {"input": [7454], "tied": [2402], "torchao": [2402], "fp32": [2402]}
+
+
+class ConnectionTests(unittest.TestCase):
+    @patch("socket.create_connection", side_effect=ConnectionRefusedError)
+    @patch.dict(os.environ, BOARD_OPENOCD="openocd")
+    def test_missing_default_server_uses_a_private_pipe(self, _connect):
+        def echo(_command, **pipes):
+            return Popen(["cat"], **pipes)
+
+        with patch("subprocess.Popen", side_effect=echo), infer.openocd(None) as conn:
+            conn.sendall(b"hello\x1a")
+            self.assertEqual(conn.recv(6), b"hello\x1a")
+
+    @patch("socket.create_connection", side_effect=ConnectionRefusedError)
+    def test_explicit_port_never_falls_back_to_the_cable(self, _connect):
+        with self.assertRaisesRegex(ConnectionError, "16666"), infer.openocd(16666):
+            self.fail("connected to the wrong OpenOCD")
+
+    def test_existing_default_server_is_reused(self):
+        conn, peer = socket.socketpair()
+        with (
+            peer,
+            patch("socket.create_connection", return_value=conn),
+            infer.openocd(None) as client,
+        ):
+            client.sendall(b"test")
+            self.assertEqual(peer.recv(4), b"test")
 
 
 class User1Tests(unittest.TestCase):

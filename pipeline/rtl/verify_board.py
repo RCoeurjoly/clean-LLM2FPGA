@@ -4,11 +4,10 @@ import argparse
 import csv
 import json
 import os
-import socket
 import sys
 from pathlib import Path
 
-from pipeline.rtl.infer import transactions, user1
+from pipeline.rtl.infer import openocd, transactions, user1
 
 
 def verify(scan, cases, report):
@@ -41,18 +40,20 @@ def verify(scan, cases, report):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="board-verify", description=__doc__)
-    parser.add_argument("--port", type=int, default=6666, help="local OpenOCD Tcl port")
+    parser.add_argument(
+        "--port", type=int, help="require an existing local OpenOCD Tcl server"
+    )
     parser.add_argument(
         "--all", action="store_true", help="also run six calibration windows"
     )
     args = parser.parse_args(argv)
-    if not 1 <= args.port <= 65535:
+    if args.port is not None and not 1 <= args.port <= 65535:
         parser.error("use an OpenOCD port between 1 and 65535")
     cases = json.loads(Path(os.environ["BOARD_REFERENCE"]).read_text())
     if not args.all:
         cases = {k: cases[k] for k in ("once", "edges")}
     try:
-        with socket.create_connection(("127.0.0.1", args.port), timeout=10) as conn:
+        with openocd(args.port) as conn:
             matches, total = verify(user1(conn), cases, sys.stdout)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"board-verify failed with {error}\n")
