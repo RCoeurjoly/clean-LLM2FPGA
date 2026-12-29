@@ -4,7 +4,7 @@ For incremental inference on the YPCB XC7K480T, see the separate
 [board profile and OpenXC7 build](board-fit.md).
 
 The original `direct-*` packages retain the XNNPACK PT2E input in
-`model/quantize.py`. The separate `torchao-*` packages use the model and scheme
+`pipeline/pytorch/quantize.py`. The separate `torchao-*` packages use the model and scheme
 from `~/TorchLean/compile_tinystories.py`:
 
 - `roneneldan/TinyStories-1M`, using the existing pinned model snapshot.
@@ -19,7 +19,7 @@ are unnecessary for this compiler input. TorchAO 0.15.0 is pinned separately
 because the compiler's PyTorch 2.9.1 environment includes TorchAO 0.14.1, which
 does not support `version=2`. The external TorchLean environment is not changed.
 
-`model/quantize_torchao.py` unwraps quantized tensor subclasses, stores integer
+`pipeline/pytorch/quantize_torchao.py` unwraps quantized tensor subclasses, stores integer
 weights as buffers for PyTorch archive compatibility, expands TorchAO's own
 quantization implementations, and expands INT8 matrix multiplication into
 signed INT32 ATen matrix multiplication. It preserves TorchAO's rounding, clamp,
@@ -78,7 +78,7 @@ earlier build found no changes.
 | RTLIL elapsed time on the shared workstation | 2 h 59 min 16 s | 32 min 14 s |
 | Peak resident memory (KiB) | 22,963,908 | 21,800,560 |
 
-These runs used the [RTLIL recipe](../nix/synthesis.nix) with
+These runs used the [RTLIL recipe](../pipeline/rtl/synthesis.nix) with
 `stat -json` after hierarchy elaboration and after flattening. The
 multiset of memory sizes at elaboration matched the YXI description
 for each design. Both finished with zero processes, only Yosys cells

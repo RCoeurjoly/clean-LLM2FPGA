@@ -7,16 +7,16 @@ over all 50,257 rows. The host tokenizes the prompt and can feed the result
 back. All decoder layers, the weights, the key/value cache and the
 vocabulary search reside on the FPGA. The context holds 32 input tokens.
 
-The [corrected 1M design](#corrected-1m-results) routed at the requested
-10 MHz and occupies 927 of 955 BRAM tiles. The [offline checks](#what-verification-covers)
+The [previously tested 1M design](#corrected-1m-results) routed at the requested
+10 MHz and occupied 927 of 955 BRAM tiles. The [offline checks](#what-verification-covers)
 start with the quantized PyTorch model. [On the board](#corrected-1m-hardware-run),
 the corrected image matched **844 of 844 predictions**, including both
 previously failing positions and 32 close decisions. The same inputs
 matched all **42,416,908** logit bit patterns in the MLIR replay.
 
-The [review notes](../maintainability/README.md#1m-numerical-correctness-and-compiler-simplification)
+The [review notes](MAINTAINABILITY.md#1m-numerical-correctness-and-compiler-simplification)
 identify the local compiler changes, the upstream alternatives tested and
-the [source counts](../maintainability/README.md#measuring-the-review-size).
+the [source counts](MAINTAINABILITY.md#measuring-the-review-size).
 
 For the standalone compiler and its PyTorch export interface, see
 [Compile a PyTorch export to RTL](compiler.md). The placement, timing and
@@ -24,18 +24,46 @@ hardware measurements below describe the recorded bitstreams. Changes to
 the compiler require a fresh implementation run to establish those results
 for a new bitstream.
 
-**Upstream OpenXC7 compatibility.** The [current flake](../flake.nix)
-uses upstream nextpnr with Python support disabled. The
-[board route](../nix/board.nix) still requires `--pre-place` to pair RAMB18
-blocks and `--post-route` to write `placement.json` for verification.
-These options are unavailable in that build. The placement script also
-expects `site/bel` names, while Himbaechel uses `tile/site.bel` internally.
-The routing and bitstream targets need these issues addressed before
-the recorded hardware results can be reproduced.
+**Current build status.** All profiles use [the same Yosys stages](../pipeline/rtl/synthesis.nix).
+`direct` and `torchao` export `model_top` after memory mapping. The board
+profile expects `ypcb.sv` alongside the generated model RTL and continues
+through logic and I/O mapping. [Board implementation](../pipeline/rtl/board.nix)
+passes that netlist and the XDC constraints to nextpnr. Its native
+utilization, timing and placement reports replace the old Python hooks.
+Nix caches the placed design so routing can be repeated independently.
+The build checks the routed clock against 10 MHz and decodes the resulting
+bitstream to verify the memory images and clock configuration.
+
+The current 1M build uses nextpnr's static placer followed by its BRAM
+grouping pass. This pass groups 966 RAMs by the read multiplexers they
+drive, then runs the heap placer with a density limit of 0.35 to leave
+room for routing. The XC7K480T needs `-o bram-place=force` to enable this
+pass because nextpnr has no measured clock delay table for this device.
+All site selection is automatic.
+
+This placement occupies 928 of 955 BRAM tiles. Router2 converged in 13
+iterations with zero overused wires and zero architecture violations.
+The estimated frequency of `accelerator_clk` after routing was 15.50 MHz.
+Reading the generated bitstream back verified all 46,336 configuration
+frames, including the data, parity and modes of every placed RAM. The
+hardware measurements below belong to the earlier images. This image
+has not been tested on the physical board.
+
+Build the complete image with
+
+```sh
+nix build .#tinystories-1M-board-bitstream
+```
+
+The image is `result/tinystories.bit`. To run the numerical replay without
+synthesis, use `nix build .#tinystories-1M-board-numerics`. The replay uses
+the [six fixed GPT-2 calibration windows](../pipeline/pytorch/calibration.json), the
+original 32-token prompt and two boundary IDs. Only the interactive host
+needs the tokenizer, pinned from `openai-community/gpt2`.
 
 ## 1M correctness contract
 
-The reference is [`load_board_model`](../model/board.py), before export
+The reference is [`load_board_model`](../pipeline/pytorch/board.py), before export
 or lowering. It loads the pinned checkpoint and applies TorchAO 0.15.0's
 `Int8DynamicActivationInt8WeightConfig(version=2)`. Each linear layer uses
 symmetric per-token INT8 activations, per-output-channel INT8 weights and
@@ -77,11 +105,11 @@ therefore follow a different history.
 
 The original lowering already differed in 43 of 64 hidden values at the
 first block on the first input. Matching just the first four winners would
-have missed the problem. The [MLIR reductions](../source/toolchain/compiler/passes/torch/reductions.py)
+have missed the problem. The [MLIR reductions](../custom_toolchain/torch-mlir/passes/reductions.py)
 follow ATen's [eight-lane moments](https://github.com/pytorch/pytorch/blob/v2.9.1/aten/src/ATen/native/cpu/moments_utils.h),
 [layer normalization](https://github.com/pytorch/pytorch/blob/v2.9.1/aten/src/ATen/native/cpu/layer_norm_kernel.cpp)
 and [softmax](https://github.com/pytorch/pytorch/blob/v2.9.1/aten/src/ATen/native/cpu/SoftMaxKernel.cpp)
-in their FP32 operation order. [Exponential and hyperbolic tangent](../source/toolchain/compiler/passes/torch/sleef.mlir)
+in their FP32 operation order. [Exponential and hyperbolic tangent](../custom_toolchain/torch-mlir/passes/sleef.mlir)
 implement the relevant scalar lanes of the pinned [SLEEF kernels](https://github.com/shibatch/sleef/blob/5a1d179df9cf652951b59010a2d2075372d67f68/src/libm/sleefsimdsp.c)
 for attention and GELU. The same passes handle all exports. They select
 rewrites from operation types, tensor shapes and attributes. Changing
@@ -142,7 +170,7 @@ uses a smaller set of boundary values in Icarus.
 
 The [TinyStories dataset](https://huggingface.co/datasets/roneneldan/TinyStories)
 is the training corpus. The build downloads just the selected pretrained
-model's configuration and weights, with [pinned revisions and snapshot hashes](../nix/tinystories.nix).
+model's configuration and weights, with [pinned revisions and snapshot hashes](../pipeline/pytorch/tinystories.nix).
 The following are separate targets. Use the spelling and capitalization shown.
 
 ```sh
@@ -329,7 +357,7 @@ MLIR replay, every logit and all 6,752 sets of block outputs matched
 the reference bit patterns, including hidden values, keys, values,
 activation codes and scales.
 
-The [verification client](../tools/verify_board.py) replayed all 226
+The [verification client](../pipeline/rtl/verify_board.py) replayed all 226
 fixed inputs in 1,228.65 seconds. Individual requests took 5.416 to
 5.469 seconds, averaging 5.435 seconds with JTAG polling. An independent
 check compared the changes in the raw OpenOCD replies with the expected
@@ -416,9 +444,8 @@ cat result-board/{fit.json,verification.log}
 These commands run offline with respect to the FPGA. They never program a
 device. Nix may download dependencies on a fresh machine.
 
-After building the dependencies, the following 17 outputs also passed
-Nix's byte-for-byte rebuild check. The RTL packaging step reuses the
-generated core.
+The earlier implementation passed Nix's byte-for-byte rebuild check for
+the following 17 outputs. The RTL packaging step reuses the generated core.
 
 ```sh
 nix build --rebuild --no-link \
@@ -439,18 +466,19 @@ image.
 | --- | --- |
 | `board-quantized` | Exported PyTorch decoder and projection, weights and board parameters |
 | `board-reference` | Fixed 1M histories with tied INT8, original TorchAO and FP32 expected IDs |
-| `board-check` | Export, memory allocation, image contents and device limit checks |
+| `board-check` | Decoder, projection and parameter images checked against the checkpoint |
 | `board-flat` | Scheduled MLIR with one-dimensional memory accesses, ready for Calyx |
 | `board-numerics` | Executable block and flattened model checked against PyTorch using the packed export |
 | `board-exact` | Same numerical checks using the converted vocabulary image, plus constant and zero-initialization checks |
-| `board-ports` | Yosys SAT proofs of the memory controls and Calyx assignment checks |
+| `board-ports` | Yosys SAT proofs of the memory controls |
 | `board-sweep` | Extended CPU check of the math kernels, all first-token IDs and 69 additional full contexts |
 | `board-interface` | Calyx YXI description of the external memory ports |
 | `board-rtl` | Calyx-generated kernel, external memory bindings and matching initialization images |
 | `board-ram` | Yosys block and distributed RAM mapping checkpoint |
 | `board-netlist` | Xilinx cell mapping, structural checks and compressed JSON netlist |
 | `board-fit` | Pre-placement resource counts and limits |
-| `board-route` | OpenXC7 placement, routing, timing log and compressed FASM |
+| `board-place` | Packed and placed nextpnr design and placement log |
+| `board-route` | Routing, post-route timing, block RAM locations and compressed FASM |
 | `board-bitstream` | `tinystories.bit`, SHA-256, resource, placement, timing and decoded frame reports, plus `reference.json` |
 
 The `direct-*` and `torchao-*` profiles continue to return full logit tensors.
@@ -480,57 +508,49 @@ because Calyx allocates these globals internally.
 
 ## How the compiler reduces storage
 
-1. [The PyTorch export](../model/board.py) uses the pinned Hugging Face model
+1. [The PyTorch export](../pipeline/pytorch/board.py) uses the pinned Hugging Face model
    and the same TorchAO version-2 INT8 linears. It exports a single GPT-Neo
    block and a four-lane projection. Each layer has its own parameters. The
    32-position causal mask is equivalent for this model's local and global
    attention in this window. A fresh request at position zero makes older
    cache rows invisible, including any uninitialized values.
-2. [Torch-MLIR and MLIR](../nix/pipeline.nix) lower both exports. A
-   [Linalg rewrite](../source/toolchain/compiler/passes/torch/lower.py) materializes each
+2. [Torch-MLIR and MLIR](../pipeline/mlir/default.nix) lower both exports. A
+   [Linalg rewrite](../custom_toolchain/torch-mlir/passes/lower.py) materializes each
    quantized activation once so weight casts can fuse into dot products.
    Torch-MLIR expands buffer copies into Linalg operations before MLIR
    generates loops and folds memory views.
-   [The MLIR schedule](../source/board/step.mlir) iterates over the layers,
+   [The MLIR entry point](../pipeline/mlir/link.py) iterates over the layers,
    addresses the parameter banks, writes one new cache row per layer and
    scans the projection rows with a running argmax. Ties keep the lowest ID.
    No sequence-by-vocabulary logit buffer is needed.
-3. [Weight export](../model/board.py) shares the language-model head's
+3. [Weight export](../pipeline/pytorch/board.py) shares the language-model head's
    INT8 table with the input embedding. Each token uses one 36-bit word per
    four hidden dimensions (sixteen words for 1M).
    The low 32 bits of each hold four signed bytes. The last eight words also
    carry four bits each of the FP32 row scale, most significant nibble first.
    The scale stays exact. The input embedding changes from FP32 to the
    dequantized INT8 row, so predictions can differ from the original profile.
-4. MLIR proves which index divisions can use unsigned arithmetic. CIRCT
-   lowers the loops to Calyx. Calyx shares registered floating-point
-   units and emits the computation and control RTL. [YXI and Cider](../nix/calyx-rtl.nix)
-   provide the port manifest and hexadecimal images for the
-   [memory wrapper](../rtl/model_top.sv). [The board top](../rtl/ypcb.sv)
-   supplies clocking, reset, JTAG and the host handshake. It leaves one idle
-   clock after the position write so the write acknowledgement clears before
-   the first Calyx read.
-5. [Yosys and OpenXC7](../nix/board.nix) implement the top using the
-   [YPCB pin assignments](../rtl/ypcb.xdc). The oscillator on AA28 is 50 MHz.
+4. MLIR flattens memory accesses and proves which index divisions can use
+   unsigned arithmetic. The [Calyx emitter](../custom_toolchain/calyx/emit.py)
+   translates typed operations and loops using Calyx's Python builder. The
+   sequential controller shares arithmetic units of the same kind and width.
+   [The memory generator](../pipeline/rtl/images.py) checks the YXI interface
+   and emits hexadecimal images and headers for the [memory wrapper](../pipeline/rtl/model_top.sv).
+   [The board top](../pipeline/rtl/ypcb.sv) supplies clocking, reset, JTAG and the host
+   handshake. It leaves one idle clock after the position write so the write
+   acknowledgement clears before the first Calyx read.
+5. [Yosys and OpenXC7](../pipeline/rtl/board.nix) implement the top using the
+   [YPCB pin assignments](../pipeline/rtl/ypcb.xdc). The oscillator on AA28 is 50 MHz.
    The MMCM drives a 10 MHz inference clock. The three LEDs on P30, M30 and
    N30 indicate clock lock, busy and a nonempty context respectively.
    The recorded build used a patched router. The upstream
    [FASM writer](https://github.com/openXC7/nextpnr/blob/12b4fb47e13de471fe434ef957baebbf2c090545/himbaechel/uarch/xilinx/fasm.cc#L2744-L2762)
    now emits the RAMB36 mode bit required for 9-bit reads in addition
    to the two half-block widths.
-   Yosys maps arithmetic to LUTs and offers the 32-deep distributed RAM
-   option for shallow scratchpads. This leaves space for the key/value
-   cache and avoids unsupported single-port LUTRAM primitives.
-   Each RAMB36 needs both halves of a tile. The pre-placement script pairs
-   RAMB18 cells in the eight central columns and leaves the full blocks
-   to nextpnr. The post-route script records each memory's physical site.
-
-The `used` section of `fit.json` counts primitives after Yosys mapping.
-In particular, `bram18` counts two units per RAMB36 and one per RAMB18.
-The `placed` section counts physical LUTs, flip-flops and slices after
-routing. A LUT driving both O5 and O6 consumes one physical LUT site.
-The flow checks each enabled BRAM half in the routed FASM and records the
-number of distinct occupied tiles.
+   Yosys maps arithmetic to LUTs and can use distributed RAM for shallow
+   scratchpads. Nextpnr places both full and half block RAMs. Its JSON
+   report supplies resource utilization and clock estimates. The frame
+   verifier uses the recorded physical site of every block RAM.
 
 ## What verification covers
 
@@ -575,7 +595,7 @@ Ranking the 50,257 possible first tokens by the gap between the two
 highest reference scores selected another 32 tests. They matched all
 1,608,224 logits and all 256 layer updates.
 
-The [Yosys SAT check](../nix/checks.nix) proves the kernel never writes
+The [Yosys SAT check](../tests/checks.nix) proves the kernel never writes
 the request, the 21 parameter banks, the final LayerNorm or the mask.
 Every access to the result bank is a write. All 87 memory clocks and
 resets match the wrapper's signals,
@@ -583,13 +603,12 @@ and every memory enable drops when `go` is low. All 16 one-word memories
 receive address zero on every enabled access. Calyx can leave a data
 port undefined while idle, so the address check uses the enable signal.
 
-The same check asks Calyx to emit its native verification conditions
-on the 1M design. Each `$onehot0` requires that at most one assignment
-drives a port at a time. Slang cannot elaborate the generated `$fatal`,
-so the test replaces that failure action with `assert (0)` and keeps the
-condition intact. The proof checks that every generated guard reaches
-Yosys SAT, which checks each guard for arbitrary Boolean inputs and
-register values. All 229 guards passed on the current 1M design.
+The `calyx-arithmetic` check lowers a [small MLIR program](../tests/arithmetic.mlir)
+with the board backend. It simulates the resulting circuit in Icarus after
+Yosys elaboration. The test checks a fused multiply-add whose result would
+round to zero if split, square root, division, a loop-carried sum and signed
+conversions. The earlier guard proofs and board runs below apply to the
+previously deployed design.
 
 On the previously deployed design, duplicating a live guard in the
 first assertion produced a
@@ -764,7 +783,7 @@ Reproduce the 1M calibration comparison with
 `nix build -L .#tinystories-1M-board-check --no-link` or read the cached
 output with `nix log .#tinystories-1M-board-check`.
 
-The [frame checker](../tools/verify_frames.py) compares the configuration
+The [frame checker](../pipeline/rtl/verify_frames.py) compares the configuration
 words assembled from FASM with the output of OpenXC7 `bitread`. It allows
 only zero-filled extra frames. Using the placement recorded by nextpnr and
 the device database, it checks data, parity, active widths and clocking

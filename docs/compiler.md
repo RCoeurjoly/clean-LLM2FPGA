@@ -30,13 +30,29 @@ stages.core-rtl
 ```
 
 The output directory contains `core.sv`. Select `stages.interface` for the
-YXI memory ports, or `stages.calyx` for `model.mlir` and the initial memory
+YXI memory ports, or `stages.calyx` for `model.futil` and the initial memory
 contents in `memories.json`. The enclosing application supplies the memory
 implementation and host protocol.
 
+## Repository layout
+
+The [TinyStories pipeline](../pipeline/default.nix) connects three phases.
+
+| Phase | Responsibility |
+| --- | --- |
+| [PyTorch](../pipeline/pytorch/) | Select a checkpoint, calibrate, quantize and export the model. |
+| [MLIR](../pipeline/mlir/) | Import the export, run the lowering passes and emit the core RTL and memory interface. |
+| [RTL](../pipeline/rtl/) | Assemble the design, synthesize it with Yosys, and run placement, routing and bitstream generation. |
+
+Keep pass selection and tool invocations in the phase that uses them.
+Group local passes, primitives, importer workarounds and custom packaging
+by upstream project in [`custom_toolchain/`](../custom_toolchain/). Review
+each of these for removal, simplification or an upstream contribution.
+The [checks](../tests/checks.nix) exercise the phase boundaries.
+
 ## Passes and boundaries
 
-[The pipeline](../nix/pipeline.nix) applies the following stages to each
+[The pipeline](../pipeline/mlir/default.nix) applies the following stages to each
 export. Each stage is a separate Nix output.
 
 | Stage | Transformation |
@@ -46,11 +62,11 @@ export. Each stage is a separate Nix output.
 | `loops` | Bufferize, turn results into output parameters and lower Linalg to loops. |
 | `arithmetic` | Legalize math and arithmetic for Calyx. If the application provides multiple exports and a caller, link and inline the functions here. |
 | `flat` | Hoist loop scratch buffers, simplify indexing and flatten memory accesses. |
-| `calyx`, `futil`, `core-rtl` | Lower control and data paths to Calyx, translate the program and emit SystemVerilog. |
+| `calyx`, `futil`, `core-rtl` | Build the Calyx program with calyx-py and emit SystemVerilog. |
 
-The [Torch passes](../source/toolchain/compiler/passes/torch/lower.py)
+The [Torch passes](../custom_toolchain/torch-mlir/passes/lower.py)
 preserve eligible reductions as typed calls across Torch type conversion.
-They build the [SCF loops](../source/toolchain/compiler/passes/torch/reductions.py)
+They build the [SCF loops](../custom_toolchain/torch-mlir/passes/reductions.py)
 from the operand shapes, axes, epsilon and optional affine parameters.
 This preserves the FP32 evaluation order of the pinned PyTorch AVX2
 kernels for static LayerNorm and last-axis softmax with default dtype.
@@ -63,20 +79,18 @@ multiply and add below the ATen threshold of 400 products per matrix
 and uses a fused update at or above that threshold. This models the
 tested CPU path. Other BLAS kernels and reduction orders can round
 differently. The compiler currently targets static tensor shapes and
-the operators supported by the pinned Torch-MLIR, CIRCT and Calyx
-backends. A successful build alone gives no guarantee of bitwise
+the operations handled by Torch-MLIR and the
+[Calyx emitter](../custom_toolchain/calyx/emit.py). A successful build alone gives no guarantee of bitwise
 agreement for a new program.
 
-[The standalone checks](../tests/test_pipeline.py) compare flattened
-MLIR with PyTorch and build RTL for unrelated exports. The row reduction
-case runs with and without elementwise fusion to test loop-carried
-values under both optimization settings. Run them with
+The arithmetic regression check runs the same MLIR-to-Calyx lowering
+and Verilog backend as the board, then simulates a small kernel.
 
 ```sh
-nix build --no-link .#checks.x86_64-linux.pipeline-{matmul,batched,rows,rows-unfused,axes}
+nix build --no-link .#checks.x86_64-linux.calyx-arithmetic
 ```
 
-The [TinyStories application](../nix/tinystories-pipeline.nix) prepares
-the checkpoints, quantization and optional incremental caller. Its
+The [TinyStories application](../pipeline/default.nix) supplies the
+quantized exports and optional incremental caller. Its
 [board checks](board-fit.md#what-verification-covers) exercise the
 application's cache, packed vocabulary and host interface separately.

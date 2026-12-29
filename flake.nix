@@ -3,7 +3,17 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/master";
+    # Keep PyTorch 2.9 and Transformers 4 together for the exported decoder.
     nixpkgs-llvm21.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs-circt.url = "github:NixOS/nixpkgs/master";
+    gpt2-tokenizer = {
+      url = "file+https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/tokenizer.json";
+      flake = false;
+    };
+    torch-mlir-wheel = {
+      url = "file+https://github.com/llvm/torch-mlir-release/releases/download/dev-wheels/torch_mlir-20260401.769-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl";
+      flake = false;
+    };
     # Synthesis tools and the Hugging Face fetcher use a newer release than the LLVM SDKs.
     nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
@@ -14,7 +24,7 @@
     # The packaging flake selects the matching CIRCT and LLVM sources.
     circt-nix = {
       url = "git+https://github.com/dtzSiFive/circt-nix?ref=main";
-      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs.follows = "nixpkgs-circt";
     };
   };
 
@@ -29,16 +39,29 @@
           # TODO(roland): why do we need to allow Unfree? does that conflict with NLnet guidelines?
           config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "torch";
         };
-        snapshots = import ./nix/tinystories.nix {
+        snapshots = import ./pipeline/pytorch/tinystories.nix {
           pkgs = inputs.nixpkgs-synthesis.legacyPackages.${system};
         };
-        tools = import ./nix/selected-toolchain.nix {
-          inherit
-            inputs
-            system
-            pkgs
-            pkgsLlvm21
-            ;
+        synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
+        circtPackages = inputs.circt-nix.packages.${system};
+        hardfloat = pkgs.callPackage ./custom_toolchain/hardfloat { };
+        calyx = pkgs.callPackage ./custom_toolchain/calyx { inherit hardfloat; };
+        tools = {
+          graph-torch-mlir = pkgsLlvm21.callPackage ./custom_toolchain/torch-mlir {
+            wheel = inputs.torch-mlir-wheel;
+            python = pkgsLlvm21.python311;
+          };
+          graph-torch-mlir-sdk = circtPackages.mlir;
+          graph-circt = circtPackages.circt.override { enableSlang = false; };
+          graph-calyx-opt =
+            inputs.nixpkgs-circt.legacyPackages.${system}.callPackage ./custom_toolchain/calyx/passes.nix
+              {
+                inherit (circtPackages) mlir libllvm;
+              };
+          inherit calyx hardfloat;
+          graph-calyx-backend = calyx;
+          graph-yosys = synthesisPkgs.yosys;
+          graph-four-state-verifier = synthesisPkgs.iverilog;
         };
         compileWith =
           {
@@ -46,7 +69,7 @@
             compact ? true,
           }:
           file:
-          (import ./nix/pipeline.nix {
+          (import ./pipeline/mlir {
             inherit tools compact;
             pkgs = pkgsLlvm21;
             kernels.model = { inherit file; };
@@ -55,9 +78,8 @@
         model-snapshot = snapshots."1M";
         pipeline =
           profile: snapshot:
-          import ./nix/tinystories-pipeline.nix {
+          import ./pipeline {
             inherit
-              inputs
               tools
               profile
               snapshot
@@ -72,17 +94,17 @@
           # TODO(roland): I would like to be able to only build my target FPGA device, and not the whole kintex7 family.
           # something like: openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7.xc7k480tffg1156-2;
           openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7;
-          openxc7-prjxray = import ./nix/prjxray.nix { inherit pkgs; };
+          openxc7-prjxray = inputs.openxc7.packages.${system}.prjxray;
+          openxc7-fasm = inputs.openxc7.packages.${system}.fasm;
         };
-        # TODO(roland): see above, we should reconsider another route to get the tokenizer
-        tokenizer = "${inputs.kev-gpt-src}/model_packages/tinystories-1m/tokenizer.json";
+        tokenizer = inputs.gpt2-tokenizer;
         boards = builtins.mapAttrs (
           _: snapshot:
           let
             compiler = pipeline "board" snapshot;
-            implementation = import ./nix/board.nix {
-              inherit pkgs tools openxc7;
-              inherit (compiler.stages) rtl;
+            implementation = import ./pipeline/rtl/board.nix {
+              inherit pkgs openxc7;
+              inherit (compiler.stages) rtl netlist;
               validation = compiler.checks;
             };
           in
@@ -103,7 +125,7 @@
       in
       {
         lib = { inherit compile; };
-        formatter = import ./nix/formatter.nix { inherit pkgs; };
+        formatter = import ./tests/formatter.nix { inherit pkgs; };
         devShells.default = pkgs.mkShellNoCC {
           packages = [ pkgs.cloc ];
         };
@@ -141,34 +163,18 @@
               export BOARD_TOKENIZER=${tokenizer}
               exec ${
                 pkgsLlvm21.python311.withPackages (ps: [ ps.tokenizers ])
-              }/bin/python ${./tools/infer.py} "$@"
+              }/bin/python ${./pipeline/rtl/infer.py} "$@"
             '';
-            rtl-comparison = import ./nix/rtl-comparison.nix {
-              inherit pkgs;
-              baseline = direct.stages.rtl;
-              candidate = torchao.stages.rtl;
-            };
           };
         checks = {
-          pipeline-axes = direct.checks.pipeline compile "axes";
-          pipeline-rows = direct.checks.pipeline compile "rows";
-          pipeline-rows-unfused = direct.checks.pipeline (compileWith { compact = false; }) "rows";
-          pipeline-batched = direct.checks.pipeline compile "batched";
-          pipeline-matmul = direct.checks.pipeline compile "matmul";
-          # Keep the independent golden predictions for the historical 1M failures.
-          # TODO(roland): i dont understand what this jq command do
+          # The prompt at positions 17 and 28 exposed earlier rounding errors.
           board-history = pkgs.runCommand "tinystories-1m-history" { } ''
             ${pkgs.jq}/bin/jq -e '.once.tied | [.[17], .[28]] == [287, 2497]' \
               ${boards."1M".checks.reference} > "$out"
           '';
-          direct-quantization = direct.checks.quantization;
-          torchao-quantization = torchao.checks.quantization;
           inherit (boards."1M".checks) board frames calyx-arithmetic;
           board-exact = boards."1M".checks.exact;
           board-ports = boards."1M".checks.ports;
-          board-infer = boards."1M".checks.infer tokenizer;
-          inherit (direct.checks) qparams model-memory;
-          simulator = tools.graph-four-state-verifier.tests;
         }
         // pkgs.lib.mapAttrs' (
           size: board: pkgs.lib.nameValuePair "board-numerics-${size}" board.checks.numerics

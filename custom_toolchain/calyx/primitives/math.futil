@@ -1,0 +1,14 @@
+extern "float_fma.sv" {
+  primitive std_float_fma[WIDTH](
+    @clk clk: 1, @reset reset: 1, @go go: 1,
+    in0: WIDTH, in1: WIDTH, in2: WIDTH
+  ) -> (out: WIDTH, @done done: 1);
+}
+
+// HardFloat's divide and square root have data-dependent latency.
+extern "float_div_sqrt.sv" {
+  primitive std_divSqrtFN[expWidth, sigWidth, numWidth](
+    @clk clk: 1, @reset reset: 1, @go go: 1, control: 1, sqrtOp: 1,
+    left: numWidth, right: numWidth, roundingMode: 3
+  ) -> (out: numWidth, exceptionFlags: 5, @done done: 1);
+}

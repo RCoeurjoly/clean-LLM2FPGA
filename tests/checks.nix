@@ -1,0 +1,162 @@
+{
+  pkgs,
+  jq,
+  tools,
+  python,
+  source,
+  scripts,
+  calibration,
+  torchPath,
+  compileFlat,
+  stages,
+  snapshot,
+}:
+let
+  check =
+    name: test: files: env:
+    let
+      src = source (files ++ [ ./${test}.py ]);
+    in
+    pkgs.runCommand name
+      (
+        {
+          nativeBuildInputs = [ python ];
+          PYTHONPATH = src;
+          PYTHONDONTWRITEBYTECODE = "1";
+        }
+        // env src
+      )
+      ''
+        export HOME="$TMPDIR" OMP_NUM_THREADS=1
+        python -m unittest discover -s ${src}/tests -p ${test}.py -v
+        touch "$out"
+      '';
+  host = [
+    ../pipeline/rtl/infer.py
+    ../pipeline/rtl/verify_board.py
+  ];
+  vectors = scripts ++ [ ./board_vectors.py ];
+  modelEnv = {
+    MODEL_SNAPSHOT = snapshot;
+    CALIBRATION = calibration;
+  };
+  reference =
+    let
+      src = source vectors;
+    in
+    pkgs.runCommand "tinystories-board-reference.json"
+      (
+        modelEnv
+        // {
+          PYTHONPATH = src;
+          ATEN_CPU_CAPABILITY = "avx2";
+        }
+      )
+      ''
+        export HOME="$TMPDIR" OMP_NUM_THREADS=1
+        ${python}/bin/python ${src}/tests/board_vectors.py > "$out"
+      '';
+  replay =
+    extra:
+    check "tinystories-board-replay" "test_board_exact" (vectors ++ [ ./mlir_runner.py ]) (
+      src:
+      modelEnv
+      // {
+        ATEN_CPU_CAPABILITY = "avx2";
+        BOARD_MODEL = stages.quantized;
+        PYTHONPATH = "${src}:${torchPath}";
+        BOARD_LOOPS = "${stages.loops}/model.mlir";
+        BOARD_FLAT = "${stages.flat}/model.mlir";
+        MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
+      }
+      // extra
+    );
+in
+{
+  inherit reference;
+  verify = pkgs.writeShellScriptBin "board-verify" ''
+    export PYTHONPATH=${source host} BOARD_REFERENCE=${reference}
+    exec ${
+      pkgs.python311.withPackages (ps: [ ps.tokenizers ])
+    }/bin/python -P -m pipeline.rtl.verify_board "$@"
+  '';
+  frames = check "tinystories-frame-check" "test_frames" [ ../pipeline/rtl/verify_frames.py ] (
+    _: { }
+  );
+  finite = pkgs.runCommand "tinystories-board-math.mlir" { } ''
+    set -o pipefail
+    opt=${tools.graph-torch-mlir-sdk}/bin/mlir-opt
+    cat ${../custom_toolchain/torch-mlir/passes/sleef.mlir} ${./cases/board-math.mlir} \
+      | "$opt" --inline --canonicalize --cse \
+      | ${tools.graph-calyx-opt}/bin/llm2fpga-calyx-opt --prepare-calyx-arithmetic \
+      | "$opt" --arith-expand --int-range-optimizations --canonicalize --cse \
+          --arith-unsigned-when-equivalent --scf-for-to-while -o "$out"
+  '';
+
+  board = check "tinystories-board-check" "test_board" vectors (
+    _:
+    modelEnv
+    // {
+      ATEN_CPU_CAPABILITY = "avx2";
+      BOARD_MODEL = stages.quantized;
+      BOARD_IMAGES = "${stages.rtl}/images";
+    }
+  );
+
+  calyx-arithmetic =
+    pkgs.runCommand "calyx-arithmetic"
+      {
+        nativeBuildInputs = [
+          tools.graph-yosys
+          tools.graph-four-state-verifier
+        ];
+      }
+      ''
+        # Simulate the synthesized design. Yosys accepts HardFloat's redundant
+        # net declaration in divSqrtRecFN_small, which Icarus rejects directly.
+        yosys -q -p 'read_verilog -defer -sv ${compileFlat ./arithmetic.mlir}/core.sv; hierarchy -check -top main; proc; opt; write_verilog -noattr core.v'
+        iverilog -g2012 -s test -o test core.v ${../pipeline/rtl/model_memory.sv} ${./arithmetic.sv}
+        vvp test > "$out"
+      '';
+
+  # Prove the generated kernel's side of the memory protocol. Address and
+  # data ports may be undefined when the corresponding bank is disabled.
+  ports = pkgs.runCommand "tinystories-board-ports" { nativeBuildInputs = [ jq.bin ]; } ''
+    # The final LayerNorm and causal mask are constants in the exported block.
+    readonly_ports=$(jq -er --slurpfile constants ${stages.rtl}/constants.json 'keys + $constants[0] |
+      map("-prove \(.)_write_en 0") | join(" ")' \
+      ${stages.quantized}/weights.json)
+    clocks=$(jq -er '.memories | map("-prove \(.name)_clk clk -prove \(.name)_reset reset") | join(" ")' \
+      ${stages.interface})
+    idle_ports=$(jq -er '.memories | map("-prove \(.name)_content_en 0") | join(" ")' \
+      ${stages.interface})
+    cat > ports.ys <<EOF
+      read_verilog -defer -sv ${stages.core-rtl}/core.sv
+      hierarchy -check -top main
+      proc; flatten -noscopeinfo; opt_clean -purge; opt; check -assert
+      select -module main
+      select w:mem_*_clk w:mem_*_reset w:mem_*_write_en %u %u %cie*
+      sat -verify -enable_undef -prove mem_0_write_en 0 $readonly_ports $clocks
+      select -module main
+      select w:mem_1_write_en w:mem_1_content_en %u %cie*
+      sat -verify -enable_undef -set-def-inputs -set mem_1_content_en 1 -prove mem_1_write_en 1
+      select -module main
+      select w:mem_*_content_en %cie*
+      sat -verify -enable_undef -set-def-inputs -set go 0 $idle_ports
+    EOF
+    jq -r '.memories[] | select(.total_size == 1) | .name |
+      "select -module main",
+      "select w:\(.)_addr0 w:\(.)_content_en %u %cie*",
+      "sat -verify -enable_undef -set-def-inputs -set \(.)_content_en 1 -prove \(.)_addr0 0"
+    ' ${stages.interface} >> ports.ys
+
+    ulimit -s 262144
+    ${tools.graph-yosys}/bin/yosys -Q -q -l "$out" -s ports.ys
+  '';
+  numerics = replay { };
+  exact = replay {
+    BOARD_IMAGES = "${stages.rtl}/images";
+    BOARD_REFERENCE = reference;
+  };
+
+}
