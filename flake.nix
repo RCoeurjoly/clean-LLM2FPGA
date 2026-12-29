@@ -89,13 +89,16 @@
           };
         direct = pipeline "direct" model-snapshot;
         torchao = pipeline "torchao" model-snapshot;
-        openxc7 = {
-          openxc7-nextpnr = inputs.openxc7.packages.${system}.nextpnr;
-          # TODO(roland): I would like to be able to only build my target FPGA device, and not the whole kintex7 family.
-          # something like: openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7.xc7k480tffg1156-2;
-          openxc7-chipdb = inputs.openxc7.packages.${system}.nextpnr-xilinx-chipdb.kintex7;
-          openxc7-prjxray = inputs.openxc7.packages.${system}.prjxray;
-          openxc7-fasm = inputs.openxc7.packages.${system}.fasm;
+        target = rec {
+          family = "kintex7";
+          die = "xc7k480t";
+          device = "${die}ffg1156";
+          part = "${device}-2";
+        };
+        openxc7 = import ./custom_toolchain/openxc7 {
+          inherit target;
+          pkgs = inputs.openxc7.inputs.nixpkgs.legacyPackages.${system};
+          tools = inputs.openxc7.packages.${system};
         };
         tokenizer = inputs.gpt2-tokenizer;
         boards = builtins.mapAttrs (
@@ -103,7 +106,7 @@
           let
             compiler = pipeline "board" snapshot;
             implementation = import ./pipeline/rtl/board.nix {
-              inherit pkgs openxc7;
+              inherit pkgs openxc7 target;
               inherit (compiler.stages) rtl netlist;
               validation = compiler.checks;
             };

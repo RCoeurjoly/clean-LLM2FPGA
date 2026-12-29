@@ -1,13 +1,13 @@
 {
   pkgs,
   openxc7,
+  target,
   rtl,
   netlist,
   validation,
 }:
 let
-  device = "xc7k480tffg1156";
-  part = "${device}-2";
+  inherit (target) device part;
   nextpnr = openxc7.openxc7-nextpnr;
   prjxray = openxc7.openxc7-prjxray;
   fasm = openxc7.openxc7-fasm;
@@ -21,7 +21,7 @@ let
     ps.setuptools
   ]);
   chipdb = "${openxc7.openxc7-chipdb}/${device}.bin";
-  db = "${nextpnr}/share/nextpnr/external/prjxray-db/kintex7";
+  db = "${nextpnr}/share/nextpnr/external/prjxray-db/${target.family}";
   jq = "${pkgs.jq}/bin/jq";
   pnr = ''
     OMP_NUM_THREADS=1 ${nextpnr}/bin/nextpnr-himbaechel \
