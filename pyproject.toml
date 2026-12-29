@@ -1,0 +1,3 @@
+[tool.vulture]
+paths = ["pipeline", "custom_toolchain", "tests"]
+min_confidence = 80

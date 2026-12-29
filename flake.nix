@@ -131,7 +131,11 @@
         lib = { inherit compile; };
         formatter = import ./tests/formatter.nix { inherit pkgs; };
         devShells.default = pkgs.mkShellNoCC {
-          packages = [ pkgs.cloc ];
+          packages = [
+            pkgs.cloc
+            pkgs.deadnix
+            synthesisPkgs.python314Packages.vulture
+          ];
         };
         packages =
           tools
