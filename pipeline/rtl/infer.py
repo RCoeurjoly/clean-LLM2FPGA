@@ -8,9 +8,12 @@ import time
 
 from tokenizers import Tokenizer
 
+BUSY = 1 << 23
+REJECTED = 1 << 22
 
-def predictions(scan, prompt, steps):
-    """Yield every input, prediction and elapsed time, including prefill."""
+
+def transactions(scan, prompt, steps):
+    """Yield each prediction with both USER1 replies that establish freshness."""
     count = len(prompt) + steps - 1
     if not prompt or steps < 1 or count > 32 or any(not 0 <= t < 50257 for t in prompt):
         raise ValueError("use valid GPT-2 IDs and 1 to 32 total input positions")
@@ -23,15 +26,23 @@ def predictions(scan, prompt, steps):
 
     # Each scan returns the response to the preceding update.
     scan(0)
-    if status() & (1 << 23):
+    value = status()
+    if value & BUSY:
         raise RuntimeError("accelerator is busy")
     token = prompt[0]
     for position in range(count):
         request = prompt[position] if position < len(prompt) else token
         started = time.monotonic()
         scan((0x10000 if position else 0x30000) | request)
+        # An accepted launch latches busy with the previous length and token,
+        # even on restart. A lost launch can leave a plausible idle result.
+        ack = status()
+        if ack != ((value & ~REJECTED) | BUSY):
+            raise RuntimeError(
+                f"invalid USER1 acknowledgement at position {position}, status {ack:#010x}"
+            )
         deadline = started + 60
-        while (value := status()) & (1 << 23):
+        while (value := status()) == ack:
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"no prediction at position {position}")
             time.sleep(0.05)
@@ -40,7 +51,13 @@ def predictions(scan, prompt, steps):
             raise RuntimeError(
                 f"invalid prediction at position {position}, status {value:#010x}"
             )
-        yield request, token, time.monotonic() - started
+        yield request, token, time.monotonic() - started, ack, value
+
+
+def predictions(scan, prompt, steps):
+    """Yield every input, prediction and elapsed time, including prefill."""
+    for request, token, elapsed, _, _ in transactions(scan, prompt, steps):
+        yield request, token, elapsed
 
 
 def generate(scan, prompt, steps, *, trace=None):

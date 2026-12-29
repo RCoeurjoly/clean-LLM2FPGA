@@ -175,7 +175,12 @@
             ${pkgs.jq}/bin/jq -e '.once.tied | [.[17], .[28]] == [287, 2497]' \
               ${boards."1M".checks.reference} > "$out"
           '';
-          inherit (boards."1M".checks) board frames calyx-arithmetic;
+          inherit (boards."1M".checks)
+            board
+            board-host
+            frames
+            calyx-arithmetic
+            ;
           board-exact = boards."1M".checks.exact;
           board-ports = boards."1M".checks.ports;
         }

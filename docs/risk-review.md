@@ -3,15 +3,21 @@
 Review of `trim` at `2fb6eed7` on 2026-12-29, for the YPCB XC7K480T.
 
 **The named 1M image passes frame verification but fails a reproducible
-rebuild. Plain `nix build` fails during lowering. Physical equivalence
-of this image remains open.** This review was offline. The board was left
-untouched. The [844 recorded hardware predictions](board-fit.md#corrected-1m-hardware-run)
+rebuild. Plain `nix build` fails during lowering.** The original review
+was offline. The [844 recorded hardware predictions](board-fit.md#corrected-1m-hardware-run)
 belong to an older image.
 
 The first fix should be to require evidence that the FPGA accepted each
 request. I reproduced a perfect verification score with a missing
 acknowledgement. Two smaller compiler probes also exposed a discarded
 assertion and a wrong signed conversion. All three escaped the flake checks.
+
+**Follow-up to finding 1.** Both clients now require a busy acknowledgement
+for every launch. The [hardware retest](board-fit.md#user1-restart-test)
+reproduced the false pass and confirmed the fix. The reviewed image
+matched the tied INT8 model on all 226 fixed inputs. In a separate replay,
+omitting one acknowledgement at a time stopped verification at the affected
+row in all 226 trials. Flipping the first winner still scored 225/226.
 
 ## What the compiler must preserve
 

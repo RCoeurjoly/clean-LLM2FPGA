@@ -74,6 +74,7 @@ let
 in
 {
   inherit reference;
+  board-host = check "tinystories-board-host" "test_infer" host (_: { });
   verify = pkgs.writeShellScriptBin "board-verify" ''
     export PYTHONPATH=${source host} BOARD_REFERENCE=${reference}
     exec ${

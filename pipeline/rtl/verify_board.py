@@ -4,11 +4,11 @@ import argparse
 import csv
 import json
 import os
-from pathlib import Path
 import socket
 import sys
+from pathlib import Path
 
-from pipeline.rtl.infer import predictions, user1
+from pipeline.rtl.infer import transactions, user1
 
 
 def verify(scan, cases, report):
@@ -16,7 +16,8 @@ def verify(scan, cases, report):
         raise ValueError("no board test inputs")
     models = ("tied", "torchao", "fp32")
     write = csv.writer(report, delimiter="\t", lineterminator="\n").writerow
-    write(["case", "position", "input", "fpga", *models, "result", "seconds"])
+    fields = ["case", "position", "input", "fpga", *models]
+    write([*fields, "result", "seconds", "ack", "status"])
     matches = total = 0
     for name, case in cases.items():
         ids = case["input"]
@@ -24,13 +25,16 @@ def verify(scan, cases, report):
             raise ValueError(f"incomplete reference for {name}")
         # A single requested output forces the complete input history, even
         # after a mismatch. Each call resets the context at position zero.
-        for i, (request, actual, elapsed) in enumerate(predictions(scan, ids, 1)):
+        for i, (request, actual, elapsed, ack, status) in enumerate(
+            transactions(scan, ids, 1)
+        ):
             expected = [case[k][i] for k in models]
             passed = actual == case["tied"][i]
             matches += passed
             total += 1
-            status = "PASS" if passed else "FAIL"
-            write([name, i + 1, request, actual, *expected, status, f"{elapsed:.3f}"])
+            result = "PASS" if passed else "FAIL"
+            row = [name, i + 1, request, actual, *expected, result]
+            write([*row, f"{elapsed:.3f}", hex(ack), hex(status)])
             report.flush()
     return matches, total
 

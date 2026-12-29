@@ -45,9 +45,10 @@ This placement occupies 928 of 955 BRAM tiles. Router2 converged in 13
 iterations with zero overused wires and zero architecture violations.
 The estimated frequency of `accelerator_clk` after routing was 15.50 MHz.
 Reading the generated bitstream back verified all 46,336 configuration
-frames, including the data, parity and modes of every placed RAM. The
-hardware measurements below belong to the earlier images. This image
-has not been tested on the physical board.
+frames, including the data, parity and modes of every placed RAM. On the
+[physical board](#user1-restart-test), this image matched the tied INT8
+model on **226 of 226** fixed inputs. The 844 predictions above belong
+to the earlier image.
 
 Build the complete image with
 
@@ -326,6 +327,28 @@ the corrected build.
 OpenXC7 `bitread` recovered 45,892 assembled frames and 444 additional
 zero-filled frames. The checks below verified all 966 BRAMs, including
 1,210,128 logical ROM words in 925 physical memories.
+
+## USER1 restart test
+
+On 2026-12-29, the JTAG-HS3 detected one XC7K480T, IDCODE `0x23751093`.
+Both checksums for the [reviewed image](risk-review.md#what-the-original-1m-build-log-establishes)
+passed. Loading `70818977…` into SRAM at 6 MHz returned
+`isc_done 1 isc_ena 0 init 1 done 1`. OpenOCD confirmed the IDCODE at 1 MHz.
+
+After one input of 7454, the next restart with 7454 can legitimately
+return the same winner, 2402. To simulate a lost restart, the host sent
+only polls. The old verifier reported a match in 1 ms. The fixed client
+rejected the idle word `0xa1010962`. Two genuine restarts each produced
+`0xa1810962` followed by `0xa1010962` and passed in about 4.3 seconds.
+The [offline regression](../tests/test_infer.py) replays both sequences.
+
+For the full replay, rebuilding `board-reference` produced a byte-identical
+PyTorch reference. `board-verify --all` matched all **226 winning IDs**
+across eight histories. All 226 acknowledgement and completion pairs
+agreed with the raw OpenOCD replies. Request times averaged 4.287 seconds.
+The TSV including timings has SHA-256
+`70541fd3a09bd5e45a7adfa488ce4810dc4886b8b856deed37e2fc68544cf474`.
+Separately, `board-infer "Once" -n 4` generated `Once upon a time,`.
 
 ## Corrected 1M hardware run
 
@@ -883,8 +906,9 @@ It never loads a bitstream or writes flash.
 
 Run a fixed comparison against the same revision that built the bitstream.
 The default checks 34 positions. `--all` includes the six calibration windows.
-The TSV records all three references and elapsed time per prediction.
-The command reports a mismatch with a nonzero exit status.
+The TSV records all three references, elapsed time and the raw USER1
+acknowledgement (`ack`) and completion (`status`) words. A mismatch or
+protocol error results in a nonzero exit status.
 
 ```sh
 nix build .#board-reference -o result-reference
@@ -911,8 +935,12 @@ Use `--port` to match a nondefault OpenOCD Tcl port.
 USER1 is instruction `0x02` in the six-bit IR, per [AMD UG470](https://docs.amd.com/api/khub/documents/FOs3lXmlcWxBhTIFxVKyGA/content#page=161).
 Use [32-bit DR scans](https://openocd.org/doc/html/JTAG-Commands.html) LSB
 first and allow at least six inference clocks between UPDATE and the next
-CAPTURE. Each scan returns the previous request's status. Poll with zero
-until busy clears, then check rejection and the updated context length.
+CAPTURE. Each scan returns the previous request's status. The first zero
+poll after every launch must show busy set, rejection clear and the
+previous length and prediction unchanged, even on restart. A matching
+idle word alone could belong to the last request. Poll with zero while
+the acknowledgement repeats. Require an idle, accepted result with the
+new length and a valid token ID within 60 seconds.
 
 | Field | Command | Status |
 | --- | --- | --- |
