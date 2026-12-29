@@ -6,8 +6,8 @@ import unittest
 import torch
 
 from board_vectors import decode, replay
-from pipeline.pytorch.quantize import load_model, token_windows
-from pipeline.pytorch.quantize_torchao import quantize
+from custom_toolchain.pytorch.quantize import load_model, token_windows
+from custom_toolchain.pytorch.quantize_torchao import quantize
 
 
 class BoardTests(unittest.TestCase):

@@ -1,6 +1,5 @@
 {
   pkgs,
-  jq,
   tools,
   profile,
   snapshot,
@@ -46,7 +45,7 @@ let
     caller =
       if board then
         {
-          program = ./mlir/link.py;
+          program = ../custom_toolchain/torch-mlir/link.py;
           config = "${snapshot}/config.json";
         }
       else
@@ -61,17 +60,7 @@ let
   stages = compiler.stages // hardware // { inherit quantized; };
 in
 {
-  inherit stages;
-  checks = import ../tests/checks.nix {
-    inherit (model) python scripts calibration;
-    inherit (compiler) torchPath compileFlat;
-    inherit
-      pkgs
-      jq
-      tools
-      source
-      snapshot
-      stages
-      ;
-  };
+  inherit stages source;
+  inherit (model) python scripts calibration;
+  inherit (compiler) torchPath compileFlat;
 }

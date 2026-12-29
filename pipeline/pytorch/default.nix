@@ -18,30 +18,25 @@ let
   );
   calibration = ./calibration.json;
   scripts = [
-    ./quantize.py
+    ../../custom_toolchain/pytorch/quantize.py
   ]
-  ++ lib.optional torchao ./quantize_torchao.py
-  ++ lib.optional board ./board.py;
-  quantizer =
-    if torchao then "${source scripts}/pipeline/pytorch/quantize_torchao.py" else ./quantize.py;
+  ++ lib.optional torchao ../../custom_toolchain/pytorch/quantize_torchao.py
+  ++ lib.optional board ../../custom_toolchain/pytorch/board.py;
+  quantizer = if torchao then "quantize_torchao" else "quantize";
   quantized =
     runCommand "tinystories-${variant}quantized"
-      (
-        {
-          nativeBuildInputs = [ python ];
-        }
-        // lib.optionalAttrs torchao {
-          PYTHONPATH = source scripts;
-        }
-      )
+      {
+        nativeBuildInputs = [ python ];
+        PYTHONPATH = source scripts;
+      }
       ''
         export HOME="$TMPDIR" OMP_NUM_THREADS=1
         mkdir "$out"
         ${
           if board then
-            ''ATEN_CPU_CAPABILITY=avx2 python -m pipeline.pytorch.board ${snapshot} "$out"''
+            ''ATEN_CPU_CAPABILITY=avx2 python -m custom_toolchain.pytorch.board ${snapshot} "$out"''
           else
-            ''python ${quantizer} ${snapshot} ${calibration} "$out/model.pt2"''
+            ''python -m custom_toolchain.pytorch.${quantizer} ${snapshot} ${calibration} "$out/model.pt2"''
         }
       '';
 in

@@ -22,7 +22,7 @@ row in all 226 trials. Flipping the first winner still scored 225/226.
 ## What the compiler must preserve
 
 Freeze the numerical contract before selecting optimizations. For the board,
-use [the tied INT8 PyTorch model](../pipeline/pytorch/board.py#L17-L23) before
+use [the tied INT8 PyTorch model](../custom_toolchain/pytorch/board.py#L17-L23) before
 export, with one thread, AVX2 and a fresh 32-position `StaticCache` per
 history. Compare identical input IDs at identical positions, even after a
 mismatch. The board must return exactly the same winning token on **every**
@@ -37,9 +37,9 @@ Measure quantization quality against the original model separately.
 
 | Boundary | What changes | How a mistake can escape |
 | --- | --- | --- |
-| [Checkpoint → PyTorch exports](../pipeline/pytorch/board.py) | Quantize, share the vocabulary, export a reusable decoder and projection, pack parameters. | A change shared by the exporter and the reference can change both answers together. Compare with the pinned checkpoint and record the quantization settings. |
+| [Checkpoint → PyTorch exports](../custom_toolchain/pytorch/board.py) | Quantize, share the vocabulary, export a reusable decoder and projection, pack parameters. | A change shared by the exporter and the reference can change both answers together. Compare with the pinned checkpoint and record the quantization settings. |
 | [Torch-MLIR → loops](../custom_toolchain/torch-mlir/passes/lower.py) | Choose reduction order, fusion and buffer layouts. | A different rounding order can leave the winner unchanged. Compare the block outputs bitwise. |
-| [Linked step → flat MLIR](../pipeline/mlir/link.py) | Bind banks, update caches, scan vocabulary and select the first maximum. | Same-shaped banks can be swapped. Check addresses, every logit and cache writes across context changes. |
+| [Linked step → flat MLIR](../custom_toolchain/torch-mlir/link.py) | Bind banks, update caches, scan vocabulary and select the first maximum. | Same-shaped banks can be swapped. Check addresses, every logit and cache writes across context changes. |
 | [Calyx → RTL](../custom_toolchain/calyx/emit.py) | Choose widths, share arithmetic units and schedule memory transactions. | The LLVM replay stops before these decisions. Exercise the generated design and wrapper together. |
 | [Yosys → OpenXC7 → FPGA](../pipeline/rtl/board.nix) | Map, place, route and assemble the image. | Correct frames can implement the wrong function. Associate the exact image with the observed hardware transcript. |
 
@@ -54,7 +54,7 @@ and hardware execution as separate results.
 
 ### 1. The host can report success without a fresh prediction
 
-[The wrapper](../pipeline/rtl/ypcb.sv#L124-L149) latches a busy response for
+[The wrapper](../custom_toolchain/ypcb/ypcb.sv#L124-L149) latches a busy response for
 an accepted command. [The client](../tests/infer.py#L24-L43) accepts
 an immediate idle response with a plausible length and token. After a
 restart, the previous length can already be one.
@@ -79,7 +79,7 @@ input to Calyx on the CPU. The 1M test also reads the packed vocabulary
 from the RTL image. [Other checks](../tests/checks.nix#L106-L155) simulate
 a small arithmetic kernel and prove selected memory-port properties.
 None of the registered checks sends a request through the full `ypcb`
-design. For example, a wrong [result slice](../pipeline/rtl/ypcb.sv#L146)
+design. For example, a wrong [result slice](../custom_toolchain/ypcb/ypcb.sv#L146)
 could survive all of them. The FPGA exposes only the winner.
 
 For this review I drove USER1 in a temporary Verilator simulation using
@@ -141,8 +141,8 @@ past 9 GB. That profile reached Calyx emission. Its RTL build is unverified.
 
 ### 5. The bitstream build depends on tests
 
-[The packaging step](../pipeline/rtl/board.nix#L67-L97) requires board,
-exact, arithmetic and port checks, copies a test reference and runs the
+At the reviewed revision [the packaging step](../pipeline/rtl/board.nix) required board,
+exact, arithmetic and port checks, copied a test reference and ran the
 frame verifier. The direct derivation inputs confirm these dependencies.
 Changing a test can invalidate packaging even when the circuit is unchanged.
 
@@ -153,8 +153,14 @@ there. Keep malformed input errors and tool failures fatal during compilation.
 Apply the same separation to the [Calyx example loop](../custom_toolchain/calyx/default.nix#L19-L24)
 if tool packaging must also be test-free. Keep release acceptance conditional
 on the independent results. The
-[pack-only fit report](../pipeline/rtl/board.nix#L35-L54) is a sibling of
+[pack-only fit report](../pipeline/rtl/board.nix#L22-L25) is a sibling of
 placement, so its resource assertion cannot gate the bitstream.
+
+**Follow-up.** Assembly now retains `model.frm.gz`. The separate
+[`board-verified` target](../tests/bitstream.nix) consumes the image,
+pack report and test results. Editing the frame verifier and reference
+vectors in a temporary copy changed verification derivations for all five
+sizes and left every bitstream derivation unchanged.
 
 ### 6. The same route produces different bitstream files
 
@@ -166,7 +172,7 @@ the same. Nix kept the original store output, while the daemon log now
 reports the rebuild. Check the actual file before associating a log with
 a hardware run.
 
-I isolated a cause in [the final writer invocation](../pipeline/rtl/board.nix#L89-L90).
+I isolated a cause in [the final writer invocation](../pipeline/rtl/board.nix#L61-L62).
 The pinned Project X-Ray source calls `absl::Now()` in
 `lib/include/prjxray/xilinx/bitstream_writer.h` at line 224. I decoded the
 stored image and ran the writer twice on identical frames one second
@@ -196,7 +202,7 @@ alone cannot identify the image loaded on a board.
 | Stage | Evidence and remaining risk |
 | --- | --- |
 | Assembly | No errors in the ten-line log. The 18,735,106-byte image decoded to 45,892 assembled and 444 additional zero frames. Data, parity and modes matched for 966 placed BRAM cells. The checks also covered 1,210,128 ROM words, USER1 and the MMCM ratio. This is a file decode, independent of physical execution. |
-| Placement and routing | 928 of 955 BRAM tiles occupied. Routing reached zero overuse and zero architecture violations. Estimated accelerator frequency was 15.50 MHz against 10 MHz. Both `drck` and `update` fell back to 10 MHz because the [XDC](../pipeline/rtl/ypcb.xdc) omits them. Specify the actual JTAG clock assumptions and check the multi-bit command and reply crossings separately. |
+| Placement and routing | 928 of 955 BRAM tiles occupied. Routing reached zero overuse and zero architecture violations. Estimated accelerator frequency was 15.50 MHz against 10 MHz. Both `drck` and `update` fell back to 10 MHz because the [XDC](../custom_toolchain/ypcb/ypcb.xdc) omits them. Specify the actual JTAG clock assumptions and check the multi-bit command and reply crossings separately. |
 | Yosys | Range warnings set out-of-bounds HardFloat bits to undefined. I saw none when elaborating the used core parameters with `read_verilog -defer`. The flattened core passed `check -assert`. Compare the used parameterizations before classifying a warning as harmless. ABC reported equivalent networks within its mapping step. |
 | Calyx | All 113 loops warned about unstable conditions without combinational groups. Each compared a register output with a constant. [Synthesis flags](../pipeline/mlir/default.nix#L54-L63) suppress runtime checks for conflicting assignments. Re-emitting with verification enabled produced 344 `$onehot0` checks. Generating them does not run them. Exercise them separately, especially when changing sharing or control. |
 
@@ -210,9 +216,9 @@ expectations in a check. They should stay outside the compiler.
 The board application **is specific to a GPT-Neo interface**. It assumes
 16 heads, 50,257 tokens, a 32-position context, a 30-argument decoder and
 19 parameter banks. These assumptions are spread across the
-[export](../pipeline/pytorch/board.py#L112-L140),
-[linker](../pipeline/mlir/link.py#L51-L69),
-[image writer](../pipeline/rtl/images.py#L9-L18) and
+[export](../custom_toolchain/pytorch/board.py#L112-L140),
+[linker](../custom_toolchain/torch-mlir/link.py#L51-L69),
+[image writer](../custom_toolchain/calyx/images.py#L9-L18) and
 [frame checker](../tests/verify_frames.py#L239-L266). Derive the
 bank layout once from named tensors and the exported signature. Keep an
 independent test that swaps two same-shaped banks and checks for a mismatch.
@@ -242,9 +248,9 @@ failing example against the pinned upstream tool, the matching test and
 the condition for deleting it. Recheck that example when updating the pin.
 
 1. **Keep the board top as the only handwritten production RTL.** Even
-   counting [ypcb.sv](../pipeline/rtl/ypcb.sv) as the entire exception,
-   197 code lines remain in [model_top](../pipeline/rtl/model_top.sv) (54),
-   [model_memory](../pipeline/rtl/model_memory.sv) (24),
+   counting [ypcb.sv](../custom_toolchain/ypcb/ypcb.sv) as the entire exception,
+   197 code lines remain in [model_top](../custom_toolchain/calyx/model_top.sv) (54),
+   [model_memory](../custom_toolchain/calyx/model_memory.sv) (24),
    [FMA](../custom_toolchain/calyx/primitives/float_fma.sv) (50) and
    [divide/sqrt](../custom_toolchain/calyx/primitives/float_div_sqrt.sv) (69).
    Calyx imports the latter two as external implementations. Moving their
@@ -259,7 +265,7 @@ the condition for deleting it. Recheck that example when updating the pin.
    replace in the tracked build. [Shape matching](../custom_toolchain/torch-mlir/passes/lower.py#L41-L47)
    parses a printed type and can silently miss a match after a printer
    change. Prefer type accessors or test this boundary explicitly.
-   [images.py](../pipeline/rtl/images.py#L48-L62) generates SV macros from
+   [images.py](../custom_toolchain/calyx/images.py#L48-L62) generates SV macros from
    metadata. [The frame verifier](../tests/verify_frames.py#L168-L174)
    replaces `x` with `0` in netlist data. Under a literal ban on substitution,
    decode these bits explicitly and fail on unknowns in live weights.
@@ -272,7 +278,7 @@ the condition for deleting it. Recheck that example when updating the pin.
    extracted code. Moving it alone does not reduce total complexity.
 4. **Remove confirmed unused code.** The two kernel `symbol` fields
    in [pipeline/default.nix](../pipeline/default.nix#L32-L44) are never read.
-   [link.py](../pipeline/mlir/link.py#L169-L177) supplies both names itself.
+   [link.py](../custom_toolchain/torch-mlir/link.py#L169-L177) supplies both names itself.
    Its `build(module, ...)` argument is also unused. The empty `let` and
    obsolete patch comment in [formatter.nix](../tests/formatter.nix#L1-L5)
    can go. `graph-circt` is an exported tool, unused by this compiler.

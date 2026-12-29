@@ -85,7 +85,6 @@
               profile
               snapshot
               ;
-            inherit (pkgs) jq;
             pkgs = pkgsLlvm21;
           };
         direct = pipeline "direct" model-snapshot;
@@ -108,18 +107,35 @@
             compiler = pipeline "board" snapshot;
             implementation = import ./pipeline/rtl/board.nix {
               inherit pkgs openxc7 target;
-              inherit (compiler.stages) rtl netlist;
-              validation = compiler.checks;
+              inherit (compiler.stages) netlist;
             };
+            checks = import ./tests/checks.nix (
+              compiler
+              // {
+                inherit tools snapshot;
+                inherit (pkgs) jq;
+                pkgs = pkgsLlvm21;
+              }
+            );
           in
           {
-            inherit (compiler) checks;
+            inherit checks;
             stages =
               compiler.stages
               // implementation
               // {
-                check = compiler.checks.board;
-                inherit (compiler.checks) numerics exact;
+                check = checks.board;
+                inherit (checks) numerics exact;
+                verified = import ./tests/bitstream.nix {
+                  inherit
+                    pkgs
+                    openxc7
+                    target
+                    checks
+                    ;
+                  inherit (compiler.stages) rtl netlist;
+                  inherit (implementation) fit bitstream;
+                };
               };
           }
         ) snapshots;

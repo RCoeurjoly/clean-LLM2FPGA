@@ -31,8 +31,9 @@ through logic and I/O mapping. [Board implementation](../pipeline/rtl/board.nix)
 passes that netlist and the XDC constraints to nextpnr. Its native
 utilization, timing and placement reports replace the old Python hooks.
 Nix caches the placed design so routing can be repeated independently.
-The build checks the routed clock against 10 MHz and decodes the resulting
-bitstream to verify the memory images and clock configuration.
+The [`board-verified` target](../tests/bitstream.nix) checks the routed clock
+against 10 MHz and decodes the bitstream to verify the memory images and
+clock configuration.
 
 The current 1M build uses nextpnr's static placer followed by its BRAM
 grouping pass. This pass groups 966 RAMs by the read multiplexers they
@@ -56,15 +57,17 @@ The default package is `tinystories-1M-board-bitstream`. Build it with
 nix build
 ```
 
-The image is `result/tinystories.bit`. To run the numerical replay without
-synthesis, use `nix build .#tinystories-1M-board-numerics`. The replay uses
+The image is `result/tinystories.bit`. The default build runs assembly
+independently of tests. Before programming, [build the verified bundle](#build-and-check).
+To run the numerical replay without synthesis, use
+`nix build .#tinystories-1M-board-numerics`. The replay uses
 the [six fixed GPT-2 calibration windows](../pipeline/pytorch/calibration.json), the
 original 32-token prompt and two boundary IDs. Only the interactive host
 needs the tokenizer, pinned from `openai-community/gpt2`.
 
 ## 1M correctness contract
 
-The reference is [`load_board_model`](../pipeline/pytorch/board.py), before export
+The reference is [`load_board_model`](../custom_toolchain/pytorch/board.py), before export
 or lowering. It loads the pinned checkpoint and applies TorchAO 0.15.0's
 `Int8DynamicActivationInt8WeightConfig(version=2)`. Each linear layer uses
 symmetric per-token INT8 activations, per-output-channel INT8 weights and
@@ -184,7 +187,9 @@ nix build .#tinystories-33M-board-bitstream
 
 Each target uses the same PyTorch → MLIR → Calyx → Yosys → OpenXC7
 pipeline, on-chip storage and device limits. Only 1M fits this board.
-A failed fit stops the bitstream build. The table records the earlier Calyx
+Build the `-fit` target for a pack-only utilization report, even for
+oversized designs. Placement still requires a design that fits.
+The table records the earlier Calyx
 allocations before synthesis and packing. Rebuild the memory reports below
 for current allocations after changes to lowering.
 All five models use 16 attention heads.
@@ -459,7 +464,7 @@ From the repository root on x86-64 Linux, run
 
 ```sh
 nix flake check
-nix build -L .#board-bitstream --out-link result-board
+nix build -L .#board-verified --out-link result-board
 (cd result-board && sha256sum -c SHA256SUMS)
 cat result-board/{fit.json,verification.log}
 ```
@@ -503,7 +508,8 @@ image.
 | `board-fit` | Pre-placement resource counts and limits |
 | `board-place` | Packed and placed nextpnr design and placement log |
 | `board-route` | Routing, post-route timing, block RAM locations and compressed FASM |
-| `board-bitstream` | `tinystories.bit`, SHA-256, resource, placement, timing and decoded frame reports, plus `reference.json` |
+| `board-bitstream` | `tinystories.bit`, SHA-256, assembly log, compressed frames, resource, placement and timing reports |
+| `board-verified` | The same image after fit, timing, numerical, RTL and decoded frame checks, with `verification.log`, `reference.json` and checksums for both image and reference |
 
 The `direct-*` and `torchao-*` profiles continue to return full logit tensors.
 Their [RTL comparison](rtl-comparison.md)
@@ -532,7 +538,7 @@ because Calyx allocates these globals internally.
 
 ## How the compiler reduces storage
 
-1. [The PyTorch export](../pipeline/pytorch/board.py) uses the pinned Hugging Face model
+1. [The PyTorch export](../custom_toolchain/pytorch/board.py) uses the pinned Hugging Face model
    and the same TorchAO version-2 INT8 linears. It exports a single GPT-Neo
    block and a four-lane projection. Each layer has its own parameters. The
    32-position causal mask is equivalent for this model's local and global
@@ -543,11 +549,11 @@ because Calyx allocates these globals internally.
    quantized activation once so weight casts can fuse into dot products.
    Torch-MLIR expands buffer copies into Linalg operations before MLIR
    generates loops and folds memory views.
-   [The MLIR entry point](../pipeline/mlir/link.py) iterates over the layers,
+   [The MLIR entry point](../custom_toolchain/torch-mlir/link.py) iterates over the layers,
    addresses the parameter banks, writes one new cache row per layer and
    scans the projection rows with a running argmax. Ties keep the lowest ID.
    No sequence-by-vocabulary logit buffer is needed.
-3. [Weight export](../pipeline/pytorch/board.py) shares the language-model head's
+3. [Weight export](../custom_toolchain/pytorch/board.py) shares the language-model head's
    INT8 table with the input embedding. Each token uses one 36-bit word per
    four hidden dimensions (sixteen words for 1M).
    The low 32 bits of each hold four signed bytes. The last eight words also
@@ -558,13 +564,13 @@ because Calyx allocates these globals internally.
    unsigned arithmetic. The [Calyx emitter](../custom_toolchain/calyx/emit.py)
    translates typed operations and loops using Calyx's Python builder. The
    sequential controller shares arithmetic units of the same kind and width.
-   [The memory generator](../pipeline/rtl/images.py) checks the YXI interface
-   and emits hexadecimal images and headers for the [memory wrapper](../pipeline/rtl/model_top.sv).
-   [The board top](../pipeline/rtl/ypcb.sv) supplies clocking, reset, JTAG and the host
+   [The memory generator](../custom_toolchain/calyx/images.py) checks the YXI interface
+   and emits hexadecimal images and headers for the [memory wrapper](../custom_toolchain/calyx/model_top.sv).
+   [The board top](../custom_toolchain/ypcb/ypcb.sv) supplies clocking, reset, JTAG and the host
    handshake. It leaves one idle clock after the position write so the write
    acknowledgement clears before the first Calyx read.
 5. [Yosys and OpenXC7](../pipeline/rtl/board.nix) implement the top using the
-   [YPCB pin assignments](../pipeline/rtl/ypcb.xdc). The oscillator on AA28 is 50 MHz.
+   [YPCB pin assignments](../custom_toolchain/ypcb/ypcb.xdc). The oscillator on AA28 is 50 MHz.
    The MMCM drives a 10 MHz inference clock. The three LEDs on P30, M30 and
    N30 indicate clock lock, busy and a nonempty context respectively.
    The recorded build used a patched router. The upstream
@@ -582,8 +588,8 @@ Every checkpoint has a [numerical replay](../tests/test_board_exact.py).
 The `board-numerics` target uses the packed vocabulary in `weights.json`
 and runs independently of RTL generation, device fit and placement.
 The `board-exact` target reads the converted 36-bit vocabulary image and
-checks the other constant and zero-initialized images. Every bitstream
-requires this second replay, the export check and the RTL proofs.
+checks the other constant and zero-initialized images. The `board-verified`
+bundle requires this second replay, the export check and the RTL proofs.
 
 Both replays run the bufferized decoder
 and the flattened input to Calyx through MLIR's LLVM execution engine. They compare
@@ -599,7 +605,7 @@ the fixed tests, adds four constant contexts, one alternating context and
 64 seeded random contexts, then checks each of the 50,257 IDs at position
 zero. It also checks the prepared [math kernels](../tests/cases/board-math.mlir)
 over the finite FP32 domains described above. The flake checks and
-each bitstream build require the fixed suite, the Icarus arithmetic tests
+the verified bundle require the fixed suite, the Icarus arithmetic tests
 and the memory port proofs.
 
 The extended run on the previously deployed 1M design matched 2,648,091,587 FP32

@@ -12,7 +12,7 @@ from torch._inductor.decomposition import decompositions
 from torchao.quantization import Int8DynamicActivationInt8WeightConfig, quantize_
 from torchao.utils import unwrap_tensor_subclass
 
-from pipeline.pytorch.quantize import load_model, token_windows
+from custom_toolchain.pytorch.quantize import load_model, token_windows
 
 
 def quantize(model):

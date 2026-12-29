@@ -16,10 +16,10 @@ let
     mkdir "$out"
     ln -s ${interface} "$out/interface.json"
     ln -s ${core-rtl}/core.sv "$out/core.sv"
-    cp ${./model_memory.sv} "$out/memory.sv"
-    cp ${./model_top.sv} "$out/model.sv"
-    ${lib.optionalString board "cp ${./ypcb.sv} \"$out/ypcb.sv\""}
-    ${pkgs.python3}/bin/python ${./images.py} \
+    cp ${../../custom_toolchain/calyx/model_memory.sv} "$out/memory.sv"
+    cp ${../../custom_toolchain/calyx/model_top.sv} "$out/model.sv"
+    ${lib.optionalString board "cp ${../../custom_toolchain/ypcb/ypcb.sv} \"$out/ypcb.sv\""}
+    ${pkgs.python3}/bin/python ${../../custom_toolchain/calyx/images.py} \
       "$out" ${interface} ${calyx}/memories.json ${weights}
   '';
   synthesis = import ./synthesis.nix {
@@ -33,7 +33,7 @@ let
     ++ lib.optional board "${rtl}/ypcb.sv";
   };
   memory = runCommand "tinystories-board-memory.json" { } ''
-    ${pkgs.python3}/bin/python ${./board_memory.py} ${snapshot}/config.json \
+    ${pkgs.python3}/bin/python ${../../custom_toolchain/calyx/board_memory.py} ${snapshot}/config.json \
       ${interface} > "$out"
   '';
 in

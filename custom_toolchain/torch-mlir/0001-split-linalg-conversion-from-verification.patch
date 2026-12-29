@@ -1,0 +1,82 @@
+diff --git a/include/torch-mlir/Dialect/TorchConversion/Transforms/Passes.h b/include/torch-mlir/Dialect/TorchConversion/Transforms/Passes.h
+index 0cb13af..9e2de63 100644
+--- a/include/torch-mlir/Dialect/TorchConversion/Transforms/Passes.h
++++ b/include/torch-mlir/Dialect/TorchConversion/Transforms/Passes.h
+@@ -33,6 +33,12 @@ struct LinalgOnTensorsBackendPipelineOptions
+       llvm::cl::init(true)};
+ };
+
++/// Convert Torch backend IR to Linalg on tensors without checking the final
++/// backend contract. Backends that perform additional legalization should run
++/// createVerifyLinalgOnTensorsBackendContractPass() afterwards.
++void createTorchBackendToLinalgOnTensorsConversionPipeline(
++    OpPassManager &pm, const LinalgOnTensorsBackendPipelineOptions &options);
++
+ /// Creates a pipeline that lowers from the torch backend contract to the
+ /// linalg-on-tensors backend contract.
+ void createTorchBackendToLinalgOnTensorsBackendPipeline(
+diff --git a/lib/Conversion/Passes.cpp b/lib/Conversion/Passes.cpp
+index 302f5c4..0dfcb1c 100644
+--- a/lib/Conversion/Passes.cpp
++++ b/lib/Conversion/Passes.cpp
+@@ -63,6 +63,12 @@ void mlir::torch::registerConversionPasses() {
+   // Register backend pipelines that lower from the torch backend contract to
+   // various backend contracts. These pipelines are registered here because
+   // they depend on all the individual conversion passes registered above.
++  mlir::PassPipelineRegistration<
++      TorchConversion::LinalgOnTensorsBackendPipelineOptions>(
++      "torch-backend-to-linalg-on-tensors-conversion-pipeline",
++      "Lower Torch backend IR to Linalg on tensors for further legalization "
++      "before torch-verify-linalg-on-tensors-backend-contract.",
++      TorchConversion::createTorchBackendToLinalgOnTensorsConversionPipeline);
+   mlir::PassPipelineRegistration<
+       TorchConversion::LinalgOnTensorsBackendPipelineOptions>(
+       "torch-backend-to-linalg-on-tensors-backend-pipeline",
+@@ -90,7 +96,7 @@ void mlir::torch::registerConversionPasses() {
+ // Backend pipelines
+ //===----------------------------------------------------------------------===//
+
+-void TorchConversion::createTorchBackendToLinalgOnTensorsBackendPipeline(
++void TorchConversion::createTorchBackendToLinalgOnTensorsConversionPipeline(
+     OpPassManager &pm,
+     const TorchConversion::LinalgOnTensorsBackendPipelineOptions &options) {
+   // Fix non constant dims passed to reduction ops
+@@ -131,6 +137,12 @@ void TorchConversion::createTorchBackendToLinalgOnTensorsBackendPipeline(
+   pm.addNestedPass<func::FuncOp>(createCanonicalizerPassWithForwarding());
+   pm.addNestedPass<func::FuncOp>(
+       TorchConversion::createFinalizingBackendTypeConversionPass());
++}
++
++void TorchConversion::createTorchBackendToLinalgOnTensorsBackendPipeline(
++    OpPassManager &pm,
++    const TorchConversion::LinalgOnTensorsBackendPipelineOptions &options) {
++  createTorchBackendToLinalgOnTensorsConversionPipeline(pm, options);
+
+   // Verify that we have lowered to the form that linalg on tensors backends
+   // expect. This fails compilation (signalPassFailure) if the IR is not in the
+diff --git a/test/Conversion/TorchToLinalg/linalg-conversion-pipeline.mlir b/test/Conversion/TorchToLinalg/linalg-conversion-pipeline.mlir
+new file mode 100644
+index 0000000..4692e8a
+--- /dev/null
++++ b/test/Conversion/TorchToLinalg/linalg-conversion-pipeline.mlir
+@@ -0,0 +1,20 @@
++// RUN: not torch-mlir-opt %s --torch-backend-to-linalg-on-tensors-backend-pipeline 2>&1 | FileCheck %s --check-prefix=ERROR
++// RUN: torch-mlir-opt %s --torch-backend-to-linalg-on-tensors-conversion-pipeline | FileCheck %s
++// RUN: not torch-mlir-opt %s --torch-backend-to-linalg-on-tensors-conversion-pipeline --torch-verify-linalg-on-tensors-backend-contract 2>&1 | FileCheck %s --check-prefix=ERROR
++// RUN: torch-mlir-opt %s --torch-backend-to-linalg-on-tensors-conversion-pipeline --inline --torch-verify-linalg-on-tensors-backend-contract | FileCheck %s --check-prefix=INLINED
++
++// A backend can inline a helper after converting the function signatures.
++// ERROR: failed to legalize operation 'func.call'
++// CHECK-LABEL: func.func @main(
++// CHECK: call @helper({{.*}}) : (tensor<4xf32>) -> tensor<4xf32>
++// INLINED-LABEL: func.func @main(
++// INLINED-NOT: call
++// INLINED: return %{{.*}} : tensor<4xf32>
++func.func @main(%x: !torch.vtensor<[4],f32>) -> !torch.vtensor<[4],f32> {
++  %y = func.call @helper(%x) : (!torch.vtensor<[4],f32>) -> !torch.vtensor<[4],f32>
++  return %y : !torch.vtensor<[4],f32>
++}
++
++func.func private @helper(%x: !torch.vtensor<[4],f32>) -> !torch.vtensor<[4],f32> {
++  return %x : !torch.vtensor<[4],f32>
++}

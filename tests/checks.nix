@@ -78,9 +78,7 @@ in
   verify = pkgs.writeShellScriptBin "board-verify" ''
     export PYTHONPATH=${source host}/tests BOARD_REFERENCE=${reference}
     export BOARD_OPENOCD=${tools.openocd}/bin/openocd
-    exec ${
-      pkgs.python311.withPackages (ps: [ ps.tokenizers ])
-    }/bin/python -P -m verify_board "$@"
+    exec ${pkgs.python311.withPackages (ps: [ ps.tokenizers ])}/bin/python -P -m verify_board "$@"
   '';
   frames = check "tinystories-frame-check" "test_frames" [ ./verify_frames.py ] (_: { });
   finite = pkgs.runCommand "tinystories-board-math.mlir" { } ''
@@ -115,7 +113,7 @@ in
         # Simulate the synthesized design. Yosys accepts HardFloat's redundant
         # net declaration in divSqrtRecFN_small, which Icarus rejects directly.
         yosys -q -p 'read_verilog -defer -sv ${compileFlat ./arithmetic.mlir}/core.sv; hierarchy -check -top main; proc; opt; write_verilog -noattr core.v'
-        iverilog -g2012 -s test -o test core.v ${../pipeline/rtl/model_memory.sv} ${./arithmetic.sv}
+        iverilog -g2012 -s test -o test core.v ${../custom_toolchain/calyx/model_memory.sv} ${./arithmetic.sv}
         vvp test > "$out"
       '';
 

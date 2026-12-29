@@ -8,8 +8,8 @@ import torch
 from torchao.quantization.quantize_.common import _choose_quant_func_and_quantize_tensor
 from torchao.utils import unwrap_tensor_subclass
 
-from pipeline.pytorch.quantize import load_model
-from pipeline.pytorch.quantize_torchao import export_model, quantize
+from custom_toolchain.pytorch.quantize import load_model
+from custom_toolchain.pytorch.quantize_torchao import export_model, quantize
 
 CONTEXT = 32
 

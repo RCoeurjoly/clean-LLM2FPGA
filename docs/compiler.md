@@ -44,11 +44,14 @@ The [TinyStories pipeline](../pipeline/default.nix) connects three phases.
 | [MLIR](../pipeline/mlir/) | Import the export, run the lowering passes and emit the core RTL and memory interface. |
 | [RTL](../pipeline/rtl/) | Assemble the design, synthesize it with Yosys, and run placement, routing and bitstream generation. |
 
-Keep pass selection and tool invocations in the phase that uses them.
-Group local passes, primitives, importer workarounds and custom packaging
-by upstream project in [`custom_toolchain/`](../custom_toolchain/). Review
-each of these for removal, simplification or an upstream contribution.
-The [checks](../tests/checks.nix) exercise the phase boundaries.
+Keep stage dependencies, tool invocations and pass selection in `pipeline/`.
+The [PyTorch exporters](../custom_toolchain/pytorch/),
+[MLIR caller generator](../custom_toolchain/torch-mlir/link.py),
+[Calyx emitter and memory wrappers](../custom_toolchain/calyx/),
+[YPCB top and constraints](../custom_toolchain/ypcb/) and
+[OpenXC7 helpers](../custom_toolchain/openxc7/) live in `custom_toolchain/`.
+The [compiler checks](../tests/checks.nix) and
+[bitstream verification](../tests/bitstream.nix) consume stage outputs.
 
 ## Passes and boundaries
 
