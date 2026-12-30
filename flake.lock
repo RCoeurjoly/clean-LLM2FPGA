@@ -117,11 +117,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1798567274,
-        "narHash": "sha256-hbP8mIcWiLSomwVJQNEaJ9d9+vdhnGrHjEFMWMUIzPw=",
+        "lastModified": 1798585868,
+        "narHash": "sha256-G68zyxqOPNlR7zSknJUiFQQ/P9d+TSnzCz2EkgJE0Qw=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "10d7eea0d1b8da74b5ec3cec600e3300094da3d6",
+        "rev": "10fb298acbb34c5fffb777a680ab556ce64052ee",
         "type": "github"
       },
       "original": {
@@ -153,16 +153,17 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1796609608,
-        "narHash": "sha256-Q4apxLqH11svDe26CGuhb5zJ+v4sB7e73jFD5FXfNuQ=",
+        "lastModified": 1798042449,
+        "narHash": "sha256-1h2jqFdbL6Zd7NDaq3yDmhBXXR2hxioV6GGol1riqps=",
         "owner": "openXC7",
         "repo": "toolchain-nix",
-        "rev": "4d553f85479ca7da47dd46194a992a35a83df425",
+        "rev": "3e20ff93cc4799dfc98bd66734ff4a93845cdb9a",
         "type": "github"
       },
       "original": {
         "owner": "openXC7",
         "repo": "toolchain-nix",
+        "rev": "3e20ff93cc4799dfc98bd66734ff4a93845cdb9a",
         "type": "github"
       }
     },
@@ -174,8 +175,7 @@
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-llvm21": "nixpkgs-llvm21",
         "nixpkgs-synthesis": "nixpkgs-synthesis",
-        "openxc7": "openxc7",
-        "torch-mlir-wheel": "torch-mlir-wheel"
+        "openxc7": "openxc7"
       }
     },
     "slang-src": {
@@ -208,18 +208,6 @@
         "owner": "nix-systems",
         "repo": "default",
         "type": "github"
-      }
-    },
-    "torch-mlir-wheel": {
-      "flake": false,
-      "locked": {
-        "narHash": "sha256-GUayvi0Of1fOmGh7TOYAOrH3amRV/9M0PKo5111/qcs=",
-        "type": "file",
-        "url": "https://github.com/llvm/torch-mlir-release/releases/download/dev-wheels/torch_mlir-20260401.769-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
-      },
-      "original": {
-        "type": "file",
-        "url": "https://github.com/llvm/torch-mlir-release/releases/download/dev-wheels/torch_mlir-20260401.769-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
       }
     }
   },

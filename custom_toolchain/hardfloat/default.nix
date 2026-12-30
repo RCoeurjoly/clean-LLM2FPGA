@@ -1,27 +1,14 @@
 {
   lib,
-  stdenvNoCC,
-  fetchurl,
-  unzip,
+  fetchzip,
 }:
 
-stdenvNoCC.mkDerivation (finalAttrs: {
+fetchzip (finalAttrs: {
   pname = "hardfloat";
   version = "1";
 
-  src = fetchurl {
-    url = "https://www.jhauser.us/arithmetic/HardFloat-${finalAttrs.version}.zip";
-    hash = "sha256-azdXyfv6IjDGorhGBeOTcstYnddQDpecTwuOzIoDsUs=";
-  };
-
-  nativeBuildInputs = [ unzip ];
-
-  installPhase = ''
-    runHook preInstall
-    mkdir -p "$out"
-    cp -r source COPYING.txt "$out/"
-    runHook postInstall
-  '';
+  url = "https://www.jhauser.us/arithmetic/HardFloat-${finalAttrs.version}.zip";
+  hash = "sha256-VfVR9DVuelVEOd3Wy+orZx1fHPjep6l8iIBSUA3Oix8=";
 
   meta = {
     description = "Berkeley HardFloat floating-point arithmetic modules for Verilog";

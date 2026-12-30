@@ -29,7 +29,13 @@ func.func @main(%data: memref<4xf32>) {
   %index = arith.index_cast %int : i8 to index
   %expected = arith.constant -3 : index
   %exact = arith.cmpi eq, %index, %expected : index
-  %checked = arith.select %exact, %float, %z : f32
+  // The token scan replaces a winner only on a strict improvement.
+  %best = arith.constant -3.0 : f32
+  %tie_wins = arith.cmpf ogt, %float, %best : f32
+  %first = arith.select %tie_wins, %z, %float : f32
+  %better = arith.cmpf ogt, %q, %minus : f32
+  %winner = arith.select %better, %first, %z : f32
+  %checked = arith.select %exact, %winner, %z : f32
   memref.store %checked, %data[%three] : memref<4xf32>
   return
 }

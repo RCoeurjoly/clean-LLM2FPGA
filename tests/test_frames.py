@@ -118,19 +118,21 @@ class FrameTests(unittest.TestCase):
     def test_require_the_board_clock_dividers_and_user1(self):
         chain = {"BSCAN.JTAG_CHAIN_1"}
         used = {"MMCME2_ADV.IN_USE", "MMCME2_ADV.DIVCLK_DIVCLK_NO_COUNT[0]"}
-        for port, count in (("CLKFBOUT", 8), ("CLKOUT0", 40)):
+        for pin in ("PSEN", "PSINCDEC", "PWRDWN", "RST"):
+            used.add(f"MMCME2_ADV.ZINV_{pin}")
+        for port, bits in (("CLKFBOUT", (3,)), ("CLKOUT0", (3, 5))):
             prefix = f"MMCME2_ADV.{port}_CLKOUT1_"
             used.add(prefix + "OUTPUT_ENABLE[0]")
             for edge in ("HIGH", "LOW"):
-                for bit in range(6):
-                    if count & (1 << bit):
-                        used.add(f"{prefix}{edge}_TIME[{bit}]")
+                used.update(f"{prefix}{edge}_TIME[{i}]" for i in bits)
         check_controls(chain, [used])
+        for bit in used:
+            with self.assertRaises(ValueError):
+                check_controls(chain, [used - {bit}])
         for jtag, clocks in (
             (set(), [used]),
             (chain, []),
             (chain, [used, used]),
-            (chain, [used - {"MMCME2_ADV.CLKOUT0_CLKOUT1_HIGH_TIME[5]"}]),
             (chain, [used | {"MMCME2_ADV.CLKFBOUT_CLKOUT2_FRAC_EN[0]"}]),
         ):
             with self.assertRaises(ValueError):

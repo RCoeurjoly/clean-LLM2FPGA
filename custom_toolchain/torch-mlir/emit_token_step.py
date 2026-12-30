@@ -7,77 +7,62 @@ from pathlib import Path
 from torch_mlir import ir
 from torch_mlir.dialects import arith, func, memref, scf
 
-
-def index(value):
-    return arith.constant(ir.IndexType.get(), value)
-
-
-def counted(n, init, body):
-    loop = scf.ForOp(index(0), index(n), index(1), init)
-    with ir.InsertionPoint(loop.body):
-        scf.yield_(body(*loop.body.arguments) or [])
-    return loop.results
+index = arith.ConstantOp.create_index
 
 
 def kernel(module, path, symbol):
-    source = ir.Module.parse(path.read_bytes())
-    main = ir.SymbolTable(source.operation)["main"]
-    main.attributes["sym_name"] = ir.StringAttr.get(symbol)
-    main.attributes["sym_visibility"] = ir.StringAttr.get("private")
-    with ir.InsertionPoint(module.body):
-        for op in list(source.body.operations):
-            op.operation.clone()
-    return ir.SymbolTable(module.operation)[symbol].opview
+    source = ir.Module.parseFile(str(path))
+    main = ir.SymbolTable(source.operation)["main"].opview
+    main.sym_name = ir.StringAttr.get(symbol)
+    main.sym_visibility = ir.StringAttr.get("private")
+    for op in list(source.body.operations):
+        module.body.append(op)
+    return main
 
 
-def layer_view(bank, layer, target):
-    """Drop the leading layer dimension, retaining the physical strides."""
-    shape = list(target.shape)
-    strides, _ = bank.type.get_strides_and_offset()
-    layout = ir.StridedLayoutAttr.get(
-        ir.ShapedType.get_dynamic_stride_or_offset(), strides[1:]
+def decoder_operand(t, buf, layer):
+    if buf.type.rank == t.rank:
+        return memref.cast(t, buf)
+    # Drop the layer dimension. SSA unit strides match the fully dynamic
+    # decoder layout and fold back to static strides once the call inlines.
+    return memref.subview(
+        buf,
+        [layer] + [0] * t.rank,
+        [1, *t.shape],
+        [index(1)] * buf.type.rank,
+        result_type=t,
     )
-    view_type = ir.MemRefType.get(shape, target.element_type, layout)
-    view = memref.subview(
-        bank,
-        [layer] + [0] * len(shape),
-        [1] + shape,
-        [1] * (len(shape) + 1),
-        result_type=view_type,
-    )
-    return memref.cast(target, view)
 
 
-def build(module, decoder, projection, config):
-    width, layers, rows = (
-        config[k] for k in ("hidden_size", "num_layers", "vocab_size")
-    )
+def build(decoder, projection, config):
+    width = config["hidden_size"]
+    layers = config["num_layers"]
+    rows = config["vocab_size"]
     n = width // 4
     i8, i32, i36 = map(ir.IntegerType.get_signless, (8, 32, 36))
     f32 = ir.F32Type.get()
     buf = ir.MemRefType.get
-    args = list(decoder.type.inputs)
+    args = decoder.type.inputs
     if len(args) != 30 or width < 32 or width % 4 or layers < 1:
         raise ValueError("unexpected decoder signature or checkpoint dimensions")
     context = args[3].shape[0]
-    ports = [
+
+    @func.func(
         buf([2], i32),
         buf([1], i32),
         buf([rows, n], i36),
         buf([context, width], f32),
-    ]
-    ports += [buf([layers, *p.shape], p.element_type) for p in args[4:-5]]
-
-    @func.FuncOp.from_py_func(*ports, name="main")
-    def step(request, winner, vocab, positions, *banks):
+        *(buf([layers, *p.shape], p.element_type) for p in args[4:-5]),
+    )
+    def main(request, winner, vocab, positions, *banks):
         def scratch(t):
             return memref.alloc(buf(t.shape, t.element_type), [], [])
 
-        hidden, codes, scale, mask = map(scratch, args[:4])
-        output, key, value, q, act = map(scratch, args[-5:])
-        words, packed, score = map(
-            scratch, [projection.type.inputs[i] for i in (0, 2, 4)]
-        )
+        inputs = list(map(scratch, args[:4]))
+        outputs = list(map(scratch, args[-5:]))
+        hidden, codes, scale, mask = inputs
+        output, key, value, q, act = outputs
+        words, packed, score = map(scratch, projection.type.inputs[::2])
         zero = index(0)
         init = arith.constant(i32, 0)
         token = arith.index_cast(ir.IndexType.get(), memref.load(request, [zero]))
@@ -86,84 +71,63 @@ def build(module, decoder, projection, config):
 
         def read_row(row):
             # Each 36-bit word holds four INT8 codes and a scale nibble.
-            def word(i, prev):
+            for i, prev, bits in scf.for_(n, iter_args=[init]):
                 data = memref.load(vocab, [row, i])
                 memref.store(arith.trunci(i32, data), words, [i])
                 high = arith.shrui(data, arith.constant(i36, 32))
-                return [
-                    arith.ori(
-                        arith.shli(prev, arith.constant(i32, 4)),
-                        arith.trunci(i32, high),
-                    )
-                ]
-
-            (bits,) = counted(n, [init], word)
+                shifted = arith.shli(prev, arith.constant(i32, 4))
+                scf.yield_([arith.ori(shifted, arith.trunci(i32, high))])
             memref.store(arith.bitcast(f32, bits), scale, [zero])
-
-        def init_mask(i):
-            memref.store(arith.subi(arith.index_cast(i32, i), pos), mask, [i])
-
-        def init_hidden(i):
-            memref.store(memref.load(positions, [position, i]), hidden, [i])
 
         def lanes(i):
             base = arith.muli(index(4), i)
             for k in range(4):
                 yield arith.addi(base, index(k)), arith.constant(i32, 8 * k)
 
-        def unpack(i):
+        for i in scf.for_(context):
+            memref.store(arith.subi(arith.index_cast(i32, i), pos), mask, [i])
+            scf.yield_([])
+
+        for i in scf.for_(width):
+            memref.store(memref.load(positions, [position, i]), hidden, [i])
+            scf.yield_([])
+
+        read_row(token)
+        for i in scf.for_(n):
             data = memref.load(words, [i])
             for col, shift in lanes(i):
                 memref.store(arith.trunci(i8, arith.shrui(data, shift)), codes, [col])
+            scf.yield_([])
 
-        def layer(l):
-            inputs = [
-                memref.cast(t, v)
-                for t, v in zip(args[:4], [hidden, codes, scale, mask])
-            ]
-            inputs.extend(
-                layer_view(bank, l, t)
-                for bank, t in zip(banks, args[4:-5], strict=True)
-            )
-            inputs.extend(
-                memref.cast(t, v)
-                for t, v in zip(args[-5:], [output, key, value, q, act])
-            )
-            func.CallOp(decoder, inputs)
-
-            def update(i):
+        for layer in scf.for_(layers):
+            pairs = zip(args, [*inputs, *banks, *outputs], strict=True)
+            func.CallOp(decoder, [decoder_operand(t, b, layer) for t, b in pairs])
+            for i in scf.for_(width):
                 memref.store(memref.load(output, [i]), hidden, [i])
                 memref.store(arith.constant(i8, 0), codes, [i])
                 for cache, new in zip(banks[:2], [key, value]):
-                    memref.store(memref.load(new, [i]), cache, [l, position, i])
+                    memref.store(memref.load(new, [i]), cache, [layer, position, i])
+                scf.yield_([])
+            scf.yield_([])
 
-            counted(width, [], update)
-
-        def pack(i):
+        for i in scf.for_(n):
             data = init
             for col, shift in lanes(i):
                 byte = arith.extui(i32, memref.load(q, [col]))
                 data = arith.ori(data, arith.shli(byte, shift))
             memref.store(data, packed, [i])
+            scf.yield_([])
 
-        def scan(row, best, previous):
+        start = [arith.constant(f32, float("-inf")), init]
+        for row, (best, previous), (_, best_id) in scf.for_(rows, iter_args=start):
             read_row(row)
             func.CallOp(projection, [packed, act, words, scale, score])
             logit = memref.load(score, [zero])
             wins = arith.cmpf(arith.CmpFPredicate.OGT, logit, best)
-            return [
-                arith.select(wins, logit, best),
-                arith.select(wins, arith.index_cast(i32, row), previous),
-            ]
-
-        counted(context, [], init_mask)
-        counted(width, [], init_hidden)
-        read_row(token)
-        counted(n, [], unpack)
-        counted(layers, [], layer)
-        counted(n, [], pack)
-        _, best = counted(rows, [arith.constant(f32, float("-inf")), init], scan)
-        memref.store(best, winner, [zero])
+            next_best = arith.select(wins, logit, best)
+            next_id = arith.select(wins, arith.index_cast(i32, row), previous)
+            scf.yield_([next_best, next_id])
+        memref.store(best_id, winner, [zero])
 
 
 if __name__ == "__main__":
@@ -173,6 +137,6 @@ if __name__ == "__main__":
         decoder = kernel(module, model, "decoder")
         projection = kernel(module, head, "projection")
         with ir.InsertionPoint(module.body):
-            build(module, decoder, projection, json.loads(config.read_bytes()))
+            build(decoder, projection, json.loads(config.read_bytes()))
         module.operation.verify()
-        output.write_text(str(module))
+        output.write_text(module.operation.get_asm(print_generic_op_form=True))

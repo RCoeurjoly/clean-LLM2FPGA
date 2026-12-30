@@ -1,56 +1,54 @@
 diff --git a/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
-index 8943c26..2e3bbf2 100644
+index 9e728b2..ac469fd 100644
 --- a/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
 +++ b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp
-@@ -2689,13 +2689,41 @@ public:
+@@ -2687,12 +2687,40 @@ public:
    /// to ensure that we've implemented the capabilities necessary to convert
    /// it.
    LogicalResult labelEntryPoint(StringRef topLevelFunction) {
 -    // Program legalization - the partial conversion driver will not run
 -    // unless some pattern is provided - provide a dummy pattern.
 -    struct DummyPattern : public OpRewritePattern<mlir::ModuleOp> {
-+    // The generic folder leaves inexact conversions in the IR. Round scalar
-+    // constants here without introducing a runtime floating-point converter.
++    // MLIR skips inexact folds of truncf.
++    // Calyx needs a constant in the target format.
 +    struct TruncateConstant : public OpRewritePattern<TruncFOp> {
        using OpRewritePattern::OpRewritePattern;
 -      LogicalResult matchAndRewrite(mlir::ModuleOp,
 -                                    PatternRewriter &) const override {
--        return failure();
 +      LogicalResult matchAndRewrite(TruncFOp op,
 +                                    PatternRewriter &rewriter) const override {
-+        FloatAttr input;
-+        if (!matchPattern(op.getIn(), m_Constant(&input)))
++        auto type = dyn_cast<FloatType>(op.getType());
++        APFloat value(0.0);
++        if (!type || !matchPattern(op.getIn(), m_ConstantFloat(&value)))
 +          return failure();
-+
++        const auto &fmt = type.getFloatSemantics();
++        if ((value.isNegative() && !APFloat::semanticsHasSignedRepr(fmt)) ||
++            (value.isInfinity() && !APFloat::semanticsHasInf(fmt)) ||
++            (value.isNaN() && !APFloat::semanticsHasNaN(fmt)))
++          return failure();
++        auto round = [&](APFloat::roundingMode mode) {
++          bool losesInfo;
++          value.convert(fmt, mode, &losesInfo);
++          rewriter.replaceOpWithNewOp<arith::ConstantFloatOp>(op, type, value);
++          return success();
++        };
 +        using Mode = arith::RoundingMode;
-+        auto rounding = APFloat::rmNearestTiesToEven;
 +        switch (op.getRoundingmode().value_or(Mode::to_nearest_even)) {
 +        case Mode::to_nearest_even:
-+          break;
++          return round(APFloat::rmNearestTiesToEven);
 +        case Mode::downward:
-+          rounding = APFloat::rmTowardNegative;
-+          break;
++          return round(APFloat::rmTowardNegative);
 +        case Mode::upward:
-+          rounding = APFloat::rmTowardPositive;
-+          break;
++          return round(APFloat::rmTowardPositive);
 +        case Mode::toward_zero:
-+          rounding = APFloat::rmTowardZero;
-+          break;
++          return round(APFloat::rmTowardZero);
 +        case Mode::to_nearest_away:
-+          rounding = APFloat::rmNearestTiesToAway;
-+          break;
++          return round(APFloat::rmNearestTiesToAway);
 +        }
-+        APFloat value = input.getValue();
-+        auto type = cast<FloatType>(op.getType());
-+        bool losesInfo;
-+        value.convert(type.getFloatSemantics(), rounding, &losesInfo);
-+        rewriter.replaceOpWithNewOp<arith::ConstantOp>(
-+            op, rewriter.getFloatAttr(type, value));
-+        return success();
+         return failure();
        }
      };
- 
-@@ -2716,7 +2744,7 @@ public:
+@@ -2714,7 +2742,7 @@ public:
          CmpFOp, FPToSIOp, SIToFPOp, DivFOp, math::SqrtOp>();
  
      RewritePatternSet legalizePatterns(&getContext());

@@ -3,9 +3,26 @@ from pathlib import Path
 
 import torch
 import torch.ao.quantization.fx._decomposed as quantized
+from torch._decomp import get_decompositions
+from torch._inductor.decomposition import choose_qparams_tensor
+from torch_mlir import fx, ir
+from torch_mlir.dialects.torch import vtensor_literal
+from torch_mlir.extras import fx_importer as importer
+from torch_mlir.extras.fx_decomp_util import DEFAULT_DECOMPOSITIONS
 
 
-def choose_qparams_tensor(values, qmin, qmax, eps, dtype):
+class DenseLiterals(fx.FxImporterHooks):
+    # Copy the bits into MLIR once, avoiding resource materialization and
+    # the stale Python identities of temporary masks in torch-mlir#4929.
+    def resolve_literal(self, _gni, x, _info):
+        if isinstance(x, torch.Tensor) and x.dtype in importer.TORCH_DTYPE_TO_NPY_TYPE:
+            value = x.clone(memory_format=torch.contiguous_format)
+            raw = value.reshape(-1).view(torch.uint8).numpy(force=True)
+            ty = importer.create_mlir_tensor_type(x)
+            return vtensor_literal(ir.DenseElementsAttr.get(raw, type=ty))
+
+
+def choose_qparams(values, qmin, qmax, eps, dtype):
     assert values.dtype in (torch.float32, torch.float16, torch.bfloat16)
     assert dtype in quantized._DTYPE_TO_QVALUE_BOUNDS
     quantized.validate_qmin_qmax(qmin, qmax)
@@ -13,51 +30,28 @@ def choose_qparams_tensor(values, qmin, qmax, eps, dtype):
     # Integer extraction avoids unsupported symbolic Boolean conversions in the importer.
     valid = (low <= high).to(torch.int64).item()
     torch.ops.aten._assert_scalar.default(valid == 1, "invalid quantization range")
-    low = torch.minimum(low, torch.zeros_like(low))
-    high = torch.maximum(high, torch.zeros_like(high))
-    scale = torch.maximum(
-        (high - low) / float(qmax - qmin), torch.full((1,), eps, device=values.device)
-    )
-    zero = qmin - torch.round(low / scale).to(torch.int32)
-    return scale.to(torch.float64), zero.clamp(qmin, qmax).to(torch.int64)
-
-
-def quantization_decompositions():
-    names = ("choose_qparams_per_token", "quantize_per_token", "dequantize_per_token")
-    table = {
-        getattr(torch.ops.quantized_decomposed, name).default: getattr(quantized, name)
-        for name in names
-    }
-    table[torch.ops.quantized_decomposed.choose_qparams.tensor] = choose_qparams_tensor
-    return table
-
-
-def freeze_buffers(program):
-    model = program.module()
-    # This pinned importer freezes parameters but leaves buffers as runtime inputs.
-    # Register constant buffers as non-trainable parameters without changing values.
-    for name, value in list(model.named_buffers()):
-        parent, _, attribute = name.rpartition(".")
-        owner = model.get_submodule(parent)
-        delattr(owner, attribute)
-        owner.register_parameter(
-            attribute, torch.nn.Parameter(value, requires_grad=False)
-        )
-    args, kwargs = program.example_inputs
-    return torch.export.export(model, args, kwargs, strict=False)
+    # Inductor uses the observed extrema. PyTorch's affine range includes zero.
+    bounds = torch.stack([low, high, torch.zeros_like(low)])
+    return choose_qparams_tensor(bounds, qmin, qmax, eps, dtype)
 
 
 if __name__ == "__main__":
-    from torch_mlir import fx
-
     torch.set_num_threads(1)
     with torch.no_grad():
-        program = freeze_buffers(torch.export.load(sys.argv[1]))
-        table = fx.get_decomposition_table() | quantization_decompositions()
+        program = torch.export.load(sys.argv[1])
+        aten = torch.ops.aten
+        # The expanded core table would decompose LayerNorm and softmax
+        # before the exact reductions in lower.py can match them.
+        table = get_decompositions([*DEFAULT_DECOMPOSITIONS, aten.t, aten.triu])
+        q = torch.ops.quantized_decomposed
+        table[q.choose_qparams.tensor] = choose_qparams
+        table[q.choose_qparams_per_token.default] = quantized.choose_qparams_per_token
+        table[q.quantize_per_token.default] = quantized.quantize_per_token
+        table[q.dequantize_per_token.default] = quantized.dequantize_per_token
         # Torch-MLIR guards reciprocal against zero. PyTorch uses IEEE division.
-        table[torch.ops.aten.reciprocal.default] = lambda x: torch.ones_like(x) / x
+        table[aten.reciprocal.default] = lambda x: torch.ones_like(x) / x
         module = fx.export_and_import(
-            program, output_type="raw", decomposition_table=table
+            program, decomposition_table=table, hooks=DenseLiterals()
         )
         module.operation.verify()
         Path(sys.argv[2]).write_text(str(module))

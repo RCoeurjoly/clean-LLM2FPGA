@@ -1,7 +1,4 @@
 { pkgs }:
-let
-  # Recompute unified diff headers without formatting the source inside hunks.
-in
 pkgs.nixfmt-tree.override {
   settings.formatter = {
     ruff = {
@@ -36,15 +33,6 @@ pkgs.nixfmt-tree.override {
         "*.svh"
         "*.v"
         "*.vh"
-      ];
-    };
-    gersemi = {
-      command = pkgs.lib.getExe pkgs.gersemi;
-      options = [ "--in-place" ];
-      includes = [
-        "CMakeLists.txt"
-        "**/CMakeLists.txt"
-        "*.cmake"
       ];
     };
   };

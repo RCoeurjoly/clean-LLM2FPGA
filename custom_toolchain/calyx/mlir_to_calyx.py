@@ -9,6 +9,7 @@ import json
 import math
 import struct
 import sys
+from functools import cache
 from pathlib import Path
 
 from calyx import builder as cb
@@ -36,13 +37,9 @@ class Lower:
         self.program.import_(str(primitives / "math.futil"))
         self.main = self.program.component("main")
         self.values = {}
-        self.units = {}
+        self.shared = cache(self.cell)
         self.images = {}
-        self.globals = {
-            op.sym_name.value: op.initial_value
-            for op in module.body.operations
-            if isinstance(op, memref.GlobalOp)
-        }
+        self.symbols = ir.SymbolTable(module.operation)
         (entry,) = (op for op in module.body.operations if isinstance(op, func.FuncOp))
         for arg in entry.arguments:
             self.memory(arg)
@@ -65,7 +62,7 @@ class Lower:
 
     def cell(self, name, params):
         return self.main.cell(
-            self.main.generate_name(name), CompInst("std_" + name, params)
+            self.main.generate_name(name), CompInst("std_" + name, list(params))
         )
 
     def comb(self, name, params, **ports):
@@ -84,48 +81,44 @@ class Lower:
     def group(self):
         return self.main.group(self.main.generate_name("step"))
 
-    def access(self, op, control):
+    def access(self, op):
         bank, addr, w = self.values[op.memref]
-        address = cb.const(addr, 0)
+        address = 0
         if op.indices:
             (index,) = op.indices
             address = self.resize(self.values[index], width(index.type), addr)
-        write = isinstance(op, memref.StoreOp)
-        with self.group() as group:
+        step = self.main.generate_name("step")
+        if isinstance(op, memref.StoreOp):
+            return self.main.mem_store_d1(bank, address, self.values[op.value], step)
+        # A direct done-to-enable wire lets Calyx schedule reads statically.
+        reg = self.main.reg(w)
+        with self.main.group(step) as group:
             bank.addr0 = address
             bank.content_en = cb.HI
-            bank.write_en = cb.const(1, int(write))
-            bank.write_data = self.values[op.value] if write else cb.const(w, 0)
-            if write:
-                group.done = bank.done
-            else:
-                reg = self.main.reg(w)
-                reg.in_ = bank.read_data
-                reg.write_en = bank.done
-                group.done = reg.done
-                self.values[op.result] = reg.out
-        control.append(group)
+            bank.write_en = cb.LO
+            bank.write_data = cb.const(w, 0)
+            reg.in_ = bank.read_data
+            reg.write_en = bank.done
+            group.done = reg.done
+        self.values[op.result] = reg.out
+        return group
 
     def arithmetic(self, op, control):
         name = op.operation.name
+        mode = getattr(op, "roundingmode", None)
+        if mode is not None and mode.value != arith.RoundingMode.to_nearest_even:
+            raise ValueError(f"unsupported rounding mode: {op}")
         args = [self.values[x] for x in op.operands]
         out = width(op.result.type)
         if name == "arith.constant":
-            return cb.const(out, bits(op.value.value, out))
+            return cb.const(out, bits(op.literal_value, out))
         src = width(op.operands[0].type)
-        if name == "arith.truncf" and isinstance(
-            op.operands[0].owner.opview, arith.ConstantOp
-        ):
-            return cb.const(out, bits(op.operands[0].owner.opview.value.value, out))
-        if name in (
-            "arith.extsi",
-            "arith.extui",
-            "arith.trunci",
-            "arith.index_cast",
-            "arith.bitcast",
-        ):
-            signed = name in ("arith.extsi", "arith.index_cast")
-            return self.resize(args[0], src, out, signed)
+        if name == "arith.truncf" and isinstance(op.in_.owner.opview, arith.ConstantOp):
+            return cb.const(out, bits(op.in_.owner.opview.literal_value, out))
+        if name in ("arith.extsi", "arith.index_cast"):
+            return self.resize(args[0], src, out, signed=True)
+        if name in ("arith.extui", "arith.trunci", "arith.bitcast"):
+            return self.resize(args[0], src, out)
         if name == "arith.select":
             return self.comb("mux", [out], cond=args[0], tru=args[1], fal=args[2])
         binary = {
@@ -145,10 +138,7 @@ class Lower:
             return self.comb(binary[name], [src], left=args[0], right=args[1])
 
         def run(unit_name, params, ports, result="out"):
-            key = unit_name, tuple(params)
-            if key not in self.units:
-                self.units[key] = self.cell(unit_name, params)
-            unit = self.units[key]
+            unit = self.shared(unit_name, tuple(params))
             reg = self.main.reg(out)
             data = unit[result] if isinstance(result, str) else result(unit)
             with self.group() as group:
@@ -161,27 +151,25 @@ class Lower:
             control.append(group)
             return reg.out
 
-        if name == "arith.sitofp":
-            return run("intToFp", [src, 8, 24, 32], {"in": args[0], "signedIn": cb.HI})
-        if name == "arith.fptosi":
-            return run("fpToInt", [8, 24, 32, out], {"in": args[0], "signedOut": cb.HI})
-        if name == "math.fma":
+        if name == "math.fma" and out in (32, 64):
             return run(
                 "float_fma", [out], {"in0": args[0], "in1": args[1], "in2": args[2]}
             )
-        pair = dict(left=args[0], right=args[1] if len(args) > 1 else cb.const(src, 0))
+        right = args[1] if len(args) > 1 else cb.const(src, 0)
+        pair = {"left": args[0], "right": right}
         if name == "arith.muli":
             return run("mult_pipe", [src], pair)
         if name in ("arith.divui", "arith.remui"):
-            return run(
-                "div_pipe",
-                [src],
-                pair,
-                "out_quotient" if name == "arith.divui" else "out_remainder",
-            )
-        if src != 32:
+            port = "out_quotient" if name == "arith.divui" else "out_remainder"
+            return run("div_pipe", [src], pair, port)
+        precision = out if name == "arith.sitofp" else src
+        if precision != 32:
             raise ValueError(f"unsupported precision: {op}")
         fp = [8, 24, 32]
+        if name == "arith.sitofp":
+            return run("intToFp", [src, *fp], {"in": args[0], "signedIn": cb.HI})
+        if name == "arith.fptosi":
+            return run("fpToInt", [*fp, out], {"in": args[0], "signedOut": cb.HI})
         if name == "arith.cmpf":
             pred = arith.CmpFPredicate(op.predicate.value).name
 
@@ -197,17 +185,13 @@ class Lower:
             return run("compareFN", fp, dict(pair, signaling=cb.LO), comparison)
         inputs = dict(pair, control=cb.HI, roundingMode=cb.const(3, 0))
         if name in ("arith.addf", "arith.subf"):
-            return run(
-                "addFN", fp, dict(inputs, subOp=cb.const(1, int(name == "arith.subf")))
-            )
+            inputs["subOp"] = cb.HI if name == "arith.subf" else cb.LO
+            return run("addFN", fp, inputs)
         if name == "arith.mulf":
             return run("mulFN", fp, inputs)
         if name in ("arith.divf", "math.sqrt"):
-            return run(
-                "divSqrtFN",
-                fp,
-                dict(inputs, sqrtOp=cb.const(1, int(name == "math.sqrt"))),
-            )
+            inputs["sqrtOp"] = cb.HI if name == "math.sqrt" else cb.LO
+            return run("divSqrtFN", fp, inputs)
         raise ValueError(f"unsupported operation: {op}")
 
     def loop(self, op, control):
@@ -229,13 +213,13 @@ class Lower:
             for value, reg in zip(arguments, regs, strict=True):
                 self.values[value] = reg.out
         prefix, cond = self.block(before)
-        if prefix or list(cond.operands)[1:] != list(before.arguments):
+        if prefix or list(cond.args) != list(before.arguments):
             raise ValueError(
                 "expected a combinational loop bound with unchanged arguments"
             )
         body, end = self.block(after)
         body.append(latch(end.operands))
-        control.append(cb.while_(self.values[cond.operands[0]], body))
+        control.append(cb.while_(self.values[cond.condition], body))
 
     def block(self, block):
         control = []
@@ -244,10 +228,10 @@ class Lower:
                 return control, op
             if isinstance(op, scf.WhileOp):
                 self.loop(op, control)
-            elif isinstance(op, memref.AllocOp):
+            elif isinstance(op, (memref.AllocOp, memref.AllocaOp)):
                 self.memory(op.result)
             elif isinstance(op, memref.GetGlobalOp):
-                self.memory(op.result, self.globals[op.name.value])
+                self.memory(op.result, self.symbols[op.name.value].initial_value)
             elif isinstance(op, memref.ReinterpretCastOp):
                 if (
                     list(op.static_offsets) != [0]
@@ -258,7 +242,7 @@ class Lower:
                     raise ValueError(f"non-contiguous memory view: {op}")
                 self.values[op.result] = self.values[op.source]
             elif isinstance(op, (memref.LoadOp, memref.StoreOp)):
-                self.access(op, control)
+                control.append(self.access(op))
             elif len(op.results) == 1:
                 self.values[op.result] = self.arithmetic(op, control)
             else:

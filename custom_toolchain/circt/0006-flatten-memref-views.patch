@@ -1,43 +1,38 @@
 diff --git a/lib/Transforms/FlattenMemRefs.cpp b/lib/Transforms/FlattenMemRefs.cpp
-index 2e48740..f56221e 100644
+index 0a1a45c..9d75184 100644
 --- a/lib/Transforms/FlattenMemRefs.cpp
 +++ b/lib/Transforms/FlattenMemRefs.cpp
-@@ -259,6 +259,34 @@ private:
-   FlattenMemRefsState &state;
+@@ -305,6 +305,29 @@ struct OperandConversionPattern : public OpConversionPattern<TOp> {
+   }
  };
  
 +struct ReinterpretCastOpConversion
-+    : public OpConversionPattern<memref::ReinterpretCastOp> {
-+  using OpConversionPattern::OpConversionPattern;
++    : OperandConversionPattern<memref::ReinterpretCastOp> {
++  using OperandConversionPattern::OperandConversionPattern;
 +
 +  LogicalResult
 +  matchAndRewrite(memref::ReinterpretCastOp op, OpAdaptor adaptor,
 +                  ConversionPatternRewriter &rewriter) const override {
-+    auto source = dyn_cast<MemRefType>(adaptor.getSource().getType());
-+    if (!source || !isUniDimensional(source) ||
-+        !isUniDimensional(op.getType()) ||
-+        source.getMemorySpace() != op.getType().getMemorySpace())
++    auto src = dyn_cast<MemRefType>(adaptor.getSource().getType());
++    auto dst = op.getType();
++    if (!src || !isUniDimensional(src) || !isUniDimensional(dst) ||
++        src.getMemorySpace() != dst.getMemorySpace())
 +      return failure();
 +
 +    // A view of the entire flat buffer needs at most a layout cast.
-+    if (source.hasStaticShape() && source.getLayout().isIdentity() &&
-+        op.getStaticSizes() == source.getShape() &&
-+        op.getStaticOffsets() == ArrayRef<int64_t>{0} &&
-+        op.getStaticStrides() == ArrayRef<int64_t>{1}) {
-+      rewriter.replaceOpWithNewOp<memref::CastOp>(op, op.getType(),
-+                                                  adaptor.getSource());
-+    } else {
-+      rewriter.modifyOpInPlace(op,
-+                               [&] { op.setOperand(0, adaptor.getSource()); });
++    if (src.hasStaticShape() && src.getShape() == dst.getShape() &&
++        src.getLayout().isIdentity() && dst.getLayout().isIdentity()) {
++      rewriter.replaceOpWithNewOp<memref::CastOp>(op, dst, adaptor.getSource());
++      return success();
 +    }
-+    return success();
++    return OperandConversionPattern::matchAndRewrite(op, adaptor, rewriter);
 +  }
 +};
 +
- struct ReshapeOpConversion : public OpConversionPattern<memref::ReshapeOp> {
-   using OpConversionPattern::OpConversionPattern;
- 
-@@ -367,7 +395,8 @@ static void populateFlattenMemRefsLegality(ConversionTarget &target) {
+ // Rewrites a call op signature to flattened types. If rewriteFunctions is set,
+ // will also replace the callee with a private definition of the called
+ // function of the updated signature.
+@@ -377,7 +400,8 @@ static void populateFlattenMemRefsLegality(ConversionTarget &target) {
    target.addDynamicallyLegalOp<memref::GetGlobalOp>(
        [](memref::GetGlobalOp op) { return isUniDimensional(op.getType()); });
    addGenericLegalityConstraint<func::CallOp, func::ReturnOp, memref::DeallocOp,
@@ -47,7 +42,7 @@ index 2e48740..f56221e 100644
  
    target.addDynamicallyLegalOp<func::FuncOp>([](func::FuncOp op) {
      auto argsConverted = llvm::all_of(op.getArgumentTypes(), [](Type type) {
-@@ -434,6 +463,7 @@ public:
+@@ -444,6 +468,7 @@ public:
      RewritePatternSet patterns(ctx);
      patterns.add<LoadOpConversion, StoreOpConversion, AllocOpConversion,
                   AllocaOpConversion, ReshapeOpConversion,

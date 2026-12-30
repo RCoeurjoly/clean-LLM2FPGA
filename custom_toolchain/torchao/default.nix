@@ -1,20 +1,15 @@
-{
-  buildPythonPackage,
-  fetchPypi,
-  torch,
-}:
-# Torch 2.9's nixpkgs snapshot has TorchAO 0.14, which lacks the v2 INT8 config.
-buildPythonPackage rec {
-  pname = "torchao";
+{ torchao }:
+# Backport nixpkgs #481663 for v2 INT8 on the PyTorch 2.9.1 snapshot.
+torchao.overridePythonAttrs (prev: rec {
   version = "0.15.0";
-  format = "wheel";
-  dontBuild = true;
-  src = fetchPypi {
-    inherit pname version format;
-    dist = "py3";
-    python = "py3";
-    hash = "sha256-PzgSZ2BI74oqDp1JLRLYlxunp+uxb1SqVvaQQU4TDSw=";
+  src = prev.src.override {
+    tag = "v${version}";
+    hash = "sha256-N5s2AzkK9HmUT+qVq2owrB/53izDlzd25fqThjA3hPQ=";
   };
-  dependencies = [ torch ];
-  pythonImportsCheck = [ "torchao" ];
-}
+  meta = prev.meta // {
+    changelog = "${prev.meta.homepage}/releases/tag/${src.tag}";
+  };
+  VERSION_SUFFIX = "";
+  # Retain the import check during packaging.
+  doCheck = false;
+})

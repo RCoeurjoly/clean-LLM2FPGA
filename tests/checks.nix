@@ -6,7 +6,6 @@
   source,
   scripts,
   calibration,
-  torchPath,
   compileFlat,
   stages,
   snapshot,
@@ -56,18 +55,37 @@ let
         export HOME="$TMPDIR" OMP_NUM_THREADS=1
         ${python}/bin/python ${src}/tests/board_vectors.py > "$out"
       '';
+  # Compile each replay once. The exporter and MLIR bindings use different Pythons.
+  kernel =
+    read:
+    pkgs.runCommandCC "test-kernel.so"
+      {
+        nativeBuildInputs = [
+          tools.graph-torch-mlir-sdk
+          tools.graph-llvm
+        ];
+      }
+      ''
+        set -o pipefail
+        (${read}) | mlir-opt --promote-buffers-to-stack=max-alloc-size-in-bytes=4096 \
+          --expand-strided-metadata --lower-affine --convert-scf-to-cf \
+          --llvm-request-c-wrappers --convert-to-llvm --reconcile-unrealized-casts \
+          | mlir-translate --mlir-to-llvmir | opt -O2 \
+          | llc -relocation-model=pic -filetype=obj -o kernel.o
+        "$CC" -shared kernel.o -lm -o "$out"
+      '';
   replay =
     extra:
-    check "tinystories-board-replay" "test_mlir_replay" (vectors ++ [ ./mlir_runner.py ]) (
+    check "tinystories-board-replay" "test_mlir_replay" vectors (
       src:
       modelEnv
       // {
         ATEN_CPU_CAPABILITY = "avx2";
         BOARD_MODEL = stages.quantized;
-        PYTHONPATH = "${src}:${torchPath}";
-        BOARD_LOOPS = "${stages.loops}/model.mlir";
-        BOARD_FLAT = "${stages.flat}/model.mlir";
-        MLIR_OPT = "${tools.graph-torch-mlir-sdk}/bin/mlir-opt";
+        # torch_mlir.runtime supplies the pure Python NumPy descriptor helpers.
+        PYTHONPATH = "${src}:${tools.graph-torch-mlir}/${tools.graph-compiler-python.sitePackages}";
+        BOARD_LOOPS = kernel "cat ${stages.loops}/model.mlir";
+        BOARD_FLAT = kernel "${tools.graph-compiler-python}/bin/python ${./mlir_runner.py} ${stages.flat}/model.mlir";
       }
       // extra
     );
@@ -81,14 +99,12 @@ in
     exec ${pkgs.python311.withPackages (ps: [ ps.tokenizers ])}/bin/python -P -m verify_board "$@"
   '';
   frames = check "tinystories-frame-check" "test_frames" [ ./verify_frames.py ] (_: { });
-  finite = pkgs.runCommand "tinystories-board-math.mlir" { } ''
-    set -o pipefail
-    opt=${tools.graph-torch-mlir-sdk}/bin/mlir-opt
+  finite = kernel ''
     cat ${../custom_toolchain/torch-mlir/passes/sleef.mlir} ${./cases/board-math.mlir} \
-      | "$opt" --inline --canonicalize --cse \
-      | ${tools.graph-calyx-opt}/bin/llm2fpga-calyx-opt --prepare-calyx-arithmetic \
-      | "$opt" --arith-expand --int-range-optimizations --canonicalize --cse \
-          --arith-unsigned-when-equivalent --scf-for-to-while -o "$out"
+      | ${tools.graph-torch-mlir-sdk}/bin/mlir-opt --load-pass-plugin=${tools.graph-calyx-opt} \
+          --pass-pipeline='builtin.module(inline,canonicalize,cse,prepare-calyx,
+            arith-expand,int-range-optimizations,canonicalize,cse,
+            arith-unsigned-when-equivalent,scf-for-to-while)'
   '';
 
   board = check "tinystories-board-check" "test_board_export" vectors (

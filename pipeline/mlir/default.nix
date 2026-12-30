@@ -9,13 +9,9 @@
 }:
 let
   inherit (pkgs) lib runCommand;
-  python = pkgs.python311.withPackages (ps: [ ps.torch ]);
-  torchMlir = tools.graph-torch-mlir;
+  python = tools.graph-compiler-python;
   mlir = tools.graph-torch-mlir-sdk;
-  driver = tools.graph-calyx-opt;
   backend = tools.graph-calyx-backend;
-  site = "${torchMlir}/${pkgs.python311.sitePackages}";
-  torchPath = "${site}:${site}/torch_mlir";
   lower = "python ${../../custom_toolchain/torch-mlir/passes}/lower.py";
   compile = command: lib.concatStringsSep "\n" (lib.mapAttrsToList command kernels);
   stage =
@@ -28,14 +24,14 @@ let
     name: command:
     stage name ''
       export HOME="$TMPDIR" OMP_NUM_THREADS=1
-      export PATH=${python}/bin:$PATH PYTHONPATH=${torchPath}
+      export PATH=${python}/bin:$PATH
       ${compile command}
     '';
 
   # The caller generator needs the bufferized kernels' memref signatures.
   # MLIR verifies the calls before folding the argument views.
   emitAndInlineCaller = ''
-    PYTHONPATH=${torchPath} ${python}/bin/python ${caller.program} ${caller.config} \
+    ${python}/bin/python ${caller.program} ${caller.config} \
       "$out/model.mlir" "$out/projection.mlir" linked.mlir
     ${mlir}/bin/mlir-opt linked.mlir --pass-pipeline='builtin.module(inline,symbol-dce,func.func(affine-loop-unroll{unroll-full-threshold=4}))' \
       -o inlined.mlir
@@ -46,7 +42,7 @@ let
   emitCalyx =
     model:
     stage "calyx" ''
-      export PYTHONPATH=${torchPath}:${backend.src}/calyx-py
+      export PYTHONPATH=${backend.src}/calyx-py
       ${python}/bin/python ${../../custom_toolchain/calyx/mlir_to_calyx.py} \
         ${model} ${../../custom_toolchain/calyx/primitives} "$out"
     '';
@@ -85,11 +81,9 @@ let
     arithmetic = stage "arithmetic" (
       compile (
         name: _: ''
-          ${driver}/bin/llm2fpga-calyx-opt ${loops}/${name}.mlir \
-            --prepare-calyx-math --prepare-calyx-arithmetic -o prepared.mlir
-          ${mlir}/bin/mlir-opt prepared.mlir --arith-expand \
-            ${lib.optionalString compact "--int-range-optimizations"} \
-            --canonicalize --cse -o "$out/${name}.mlir"
+          ${mlir}/bin/mlir-opt ${loops}/${name}.mlir --mlir-print-op-generic --load-pass-plugin=${tools.graph-calyx-opt} \
+            --pass-pipeline='builtin.module(prepare-calyx,arith-expand,
+              ${lib.optionalString compact "int-range-optimizations,"}canonicalize,cse)' -o "$out/${name}.mlir"
         ''
       )
       + lib.optionalString (caller != null) emitAndInlineCaller
@@ -107,7 +101,7 @@ let
       # MLIR 23.1 can fold comparisons and selects back into integer min/max.
       # Expand them after the last canonicalization for the Calyx emitter.
       ${mlir}/bin/mlir-opt loops.mlir --flatten-memref --lower-affine \
-        --canonicalize --cse --arith-expand -o "$out/model.mlir"
+        --canonicalize --cse --arith-expand --mlir-print-op-generic -o "$out/model.mlir"
     '';
 
     calyx = emitCalyx "${flat}/model.mlir";
@@ -120,6 +114,6 @@ let
   };
 in
 {
-  inherit stages torchPath;
+  inherit stages;
   compileFlat = model: emitCore (emitCalyx model);
 }

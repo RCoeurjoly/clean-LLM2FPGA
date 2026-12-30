@@ -32,7 +32,7 @@ let
 in
 rec {
   rtlil = stage "rtlil" ''
-    read_verilog -sv ${lib.concatStringsSep " " sources}
+    read_verilog -defer -sv ${lib.concatStringsSep " " sources}
     # Load Xilinx primitives before checking the wrapper's clock and JTAG ports.
     ${synth} -run begin:prepare
     proc
@@ -70,9 +70,9 @@ rec {
       # ABC9 needs the parameterized library definitions after reading RTLIL.
       read_verilog -lib -overwrite -specify +/xilinx/cells_sim.v
       read_verilog -lib -overwrite +/xilinx/cells_xtra.v
-      # ABC's &mfs cannot handle white boxes with more than 15 inputs.
-      # Map directly with &if and keep ABC9's final equivalence check.
-      scratchpad -set abc9.script "+&dch,-f,-r;&if,{W},{D},-v"
+      # The fast preset avoids the white-box limit in &mfs and keeps &verify.
+      scratchpad -copy abc9.script.default.fast abc9.script
+      opt_balance_tree -logic t:$or
       ${synth} -run map_ffram:
       check -assert
       scc -expect 0
@@ -81,6 +81,8 @@ rec {
       setattr -unset src -unset hdlname -unset fsm_encoding
     ''}
     blackbox =A:whitebox
-    write_json model.json${compression}
+    # Yosys 0.71 silently emits an empty gzip stream for JSON larger than 2 GiB.
+    write_json model.json
+    ${lib.optionalString board "exec -expect-return 0 -- gzip -n model.json"}
   '';
 }

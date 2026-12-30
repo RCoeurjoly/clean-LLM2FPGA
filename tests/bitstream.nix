@@ -9,14 +9,14 @@
   bitstream,
 }:
 let
-  db = "${openxc7.openxc7-nextpnr}/share/nextpnr/external/prjxray-db/${target.family}";
+  db = "${openxc7.nextpnr}/share/nextpnr/external/prjxray-db/${target.family}";
 in
 pkgs.runCommand "tinystories-board-verified"
   {
     nativeBuildInputs = [
       pkgs.jq.bin
       pkgs.python3
-      openxc7.openxc7-prjxray
+      openxc7.prjxray
     ];
   }
   ''

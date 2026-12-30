@@ -1,8 +1,8 @@
 """Export one reusable, incremental TinyStories decoder block."""
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import torch
 from torchao.quantization.quantize_.common import _choose_quant_func_and_quantize_tensor
@@ -27,17 +27,16 @@ def export_weights(path, head, positions, banks):
     """Export the PyTorch tensors in board port order for Calyx's data converter."""
     # Four INT8 codes per word. Store a nibble of the corresponding scale
     # in the high bits of each of the last eight 36-bit words of a row.
-    words = head.qdata.contiguous().view(torch.int32).long() & 0xFFFFFFFF
+    words = head.qdata.contiguous().view(torch.uint32).long()
     bits = head.scale.contiguous().view(torch.int32)
     words[:, -8:] |= ((bits >> torch.arange(28, -1, -4)) & 15) << 32
     # The first two ports are the host interface. Ports 4 and 5 are caches.
+    ports = [(2, words), (3, positions), *enumerate(banks, 6)]
     with path.open("w") as stream:
         json.dump(
-            {
-                f"mem_{i}": tensor.flatten().tolist()
-                for i, tensor in [(2, words), (3, positions), *enumerate(banks, 6)]
-            },
+            {f"mem_{i}": tensor.flatten() for i, tensor in ports},
             stream,
+            default=torch.Tensor.tolist,
             allow_nan=False,
             separators=(",", ":"),
         )
@@ -60,20 +59,17 @@ class Cache:
 
     def __init__(self, mask, keys, values):
         self.mask = mask[:, None]
-        self.keys = keys
-        self.values = values
+        self.past = keys, values
 
-    def update(self, key, value, layer, kwargs):
-        width = self.keys.shape[1]
-        self.key = key.reshape(width)
-        self.value = value.reshape(width)
+    def update(self, key, value, _layer, _kwargs):
+        self.rows = key.flatten(), value.flatten()
 
         def append(past, new):
             # Future cache entries can be uninitialized, including NaNs.
             rows = torch.where(self.mask < 0, past, new)
             return rows.reshape(1, CONTEXT, key.shape[1], key.shape[-1]).transpose(1, 2)
 
-        return append(self.keys, self.key), append(self.values, self.value)
+        return tuple(map(append, self.past, self.rows))
 
 
 class Decoder(torch.nn.Module):
@@ -89,24 +85,17 @@ class Decoder(torch.nn.Module):
     def forward(self, hidden, codes, scale, mask, keys, values, *weights):
         # On layer zero hidden is the position embedding. Subsequent layers
         # take the previous output and supply zero codes.
-        width = hidden.shape[0]
-        x = (hidden + codes * scale).reshape(1, 1, width)
+        x = (hidden + codes * scale).reshape(1, 1, hidden.size(0))
         cache = Cache(mask, keys, values)
         bias = torch.where(mask > 0, torch.finfo(x.dtype).min, 0.0)
         y, _ = torch.func.functional_call(
             self.block,
-            dict(zip(self.names, weights)),
+            dict(zip(self.names, weights, strict=True)),
             (x,),
-            dict(layer_past=cache, attention_mask=bias.reshape(1, 1, 1, CONTEXT)),
+            {"layer_past": cache, "attention_mask": bias.reshape(1, 1, 1, CONTEXT)},
         )
         q = _choose_quant_func_and_quantize_tensor(self.norm(y), self.activation)
-        return (
-            y.reshape(width),
-            cache.key,
-            cache.value,
-            q.qdata.reshape(width),
-            q.scale.reshape(1),
-        )
+        return y.flatten(), *cache.rows, q.qdata.flatten(), q.scale.reshape(1)
 
 
 def export_decoder(model):
@@ -124,10 +113,8 @@ def export_decoder(model):
     # Local and global attention have the same causal mask in this window.
     if not blocks or len(blocks) != config.num_layers or config.window_size < CONTEXT:
         raise ValueError("expected decoder layers covering the full context")
-    states = [block.state_dict() for block in blocks]
-    names = list(states[0])
-    banks = [torch.stack([state[name] for state in states]) for name in names]
-    decoder = Decoder(model, names).eval()
+    banks = torch.utils.data.default_collate([block.state_dict() for block in blocks])
+    decoder = Decoder(model, tuple(banks)).eval()
     args = (
         torch.zeros(width),
         torch.zeros(width, dtype=torch.int8),
@@ -135,9 +122,9 @@ def export_decoder(model):
         torch.arange(CONTEXT, dtype=torch.int32),
         torch.zeros(CONTEXT, width),
         torch.zeros(CONTEXT, width),
-        *(bank[0] for bank in banks),
+        *(bank[0] for bank in banks.values()),
     )
-    return export_model(decoder, *args), banks
+    return export_model(decoder, *args), list(banks.values())
 
 
 if __name__ == "__main__":

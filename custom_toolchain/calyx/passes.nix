@@ -1,28 +1,16 @@
 {
-  lib,
-  stdenv,
-  cmake,
-  ninja,
-  zlib,
+  runCommandCC,
   mlir,
   libllvm,
 }:
-stdenv.mkDerivation {
-  pname = "llm2fpga-typed-calyx-driver";
-  version = "0.1.0";
-  src = lib.cleanSource ./passes;
-  nativeBuildInputs = [
-    cmake
-    ninja
-  ];
-  buildInputs = [
-    mlir
-    libllvm
-    zlib
-  ];
-  cmakeFlags = [
-    "-GNinja"
-    (lib.cmakeFeature "MLIR_DIR" "${mlir.dev}/lib/cmake/mlir")
-    (lib.cmakeFeature "LLVM_DIR" "${libllvm.dev}/lib/cmake/llvm")
-  ];
-}
+runCommandCC "llm2fpga-calyx-passes.so"
+  {
+    buildInputs = [
+      mlir
+      libllvm
+    ];
+  }
+  ''
+    "$CXX" -std=c++17 -fno-rtti -fPIC -shared ${./passes/PrepareArithmetic.cpp} \
+      -lMLIR -lLLVM -o "$out"
+  ''

@@ -32,13 +32,11 @@ let
       model = {
         file = "${quantized}/model.pt2";
         strided = board;
-        symbol = "decoder";
       };
     }
     // lib.optionalAttrs board {
       projection = {
         file = "${quantized}/projection.pt2";
-        symbol = "projection";
       };
     };
     compact = board;
@@ -62,5 +60,5 @@ in
 {
   inherit stages source;
   inherit (model) python scripts calibration;
-  inherit (compiler) torchPath compileFlat;
+  inherit (compiler) compileFlat;
 }

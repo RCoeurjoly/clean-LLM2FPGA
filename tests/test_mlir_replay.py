@@ -1,5 +1,6 @@
 """Execute the compiler stages against the deployed PyTorch model."""
 
+import ctypes
 from itertools import chain
 import json
 import os
@@ -8,11 +9,9 @@ import unittest
 
 import numpy as np
 import torch
-from torch_mlir import ir
-from torch_mlir.dialects import arith, func, memref, scf
+from torch_mlir.runtime import get_ranked_memref_descriptor
 
 from board_vectors import cases, decode, replay
-from mlir_runner import compile_mlir
 from custom_toolchain.pytorch.export_board_model import load_board_model
 
 
@@ -28,38 +27,15 @@ def sweep():
         yield f"first-{token}", torch.tensor([token])
 
 
-def observe_logits(module):
-    """Capture each logit from a test copy of the actual Calyx input."""
-    (main,) = (op for op in module.body.operations if isinstance(op, func.FuncOp))
-    # Follow the winner store. Inlining can expose other three-result loops.
-    (winner,) = (
-        op
-        for op in main.entry_block.operations
-        if isinstance(op, memref.StoreOp) and op.memref == main.arguments[1]
-    )
-    loop = winner.value.owner.opview
-    if (
-        not isinstance(loop, scf.WhileOp)
-        or len(loop.results) != 3
-        or winner.value != loop.results[2]
-    ):
-        raise ValueError("expected the winner from the index, score and token loop")
-    scan = loop.after.blocks[0]
-    (compare,) = (op for op in scan.operations if isinstance(op, arith.CmpFOp))
-    if (
-        compare.predicate.value != arith.CmpFPredicate.OGT
-        or compare.rhs != scan.arguments[1]
-    ):
-        raise ValueError("expected a strict comparison against the best logit")
-    scores = main.entry_block.add_argument(
-        ir.MemRefType.get([50257], ir.F32Type.get()), ir.Location.unknown()
-    )
-    main.function_type = ir.TypeAttr.get(
-        ir.FunctionType.get([arg.type for arg in main.arguments], [])
-    )
-    with ir.InsertionPoint(compare):
-        memref.store(compare.lhs, scores, [scan.arguments[0]])
-    module.operation.verify()
+def kernel(name):
+    main = ctypes.CDLL(os.environ[name])._mlir_ciface_main
+    main.restype = None
+
+    def run(*tensors):
+        args = [get_ranked_memref_descriptor(t.numpy()) for t in tensors]
+        main(*map(ctypes.byref, args))
+
+    return run
 
 
 def bits(actual, expected, context):
@@ -98,7 +74,7 @@ class ExactBoardTests(unittest.TestCase):
 
     @torch.no_grad()
     def test_lowered_block_matches_export_bit_for_bit(self):
-        block = compile_mlir(Path(os.environ["BOARD_LOOPS"]).read_text())
+        block = kernel("BOARD_LOOPS")
         names = ("hidden", "key", "value", "codes", "scale")
         for i, n, args, expected in decode(
             self.board, self.params, self.windows["once"]
@@ -137,10 +113,7 @@ class ExactBoardTests(unittest.TestCase):
 
     @torch.no_grad()
     def test_scheduled_model_matches_pytorch(self):
-        with ir.Context(), ir.Location.unknown():
-            module = ir.Module.parse(Path(os.environ["BOARD_FLAT"]).read_text())
-            observe_logits(module)
-            step = compile_mlir(str(module))
+        step = kernel("BOARD_FLAT")
         model = load_board_model(os.environ["MODEL_SNAPSHOT"])
         codes, _, embeddings, banks = self.params
         rows, width = codes.shape
@@ -194,7 +167,7 @@ class ExactBoardTests(unittest.TestCase):
 
     @unittest.skipUnless("BOARD_SWEEP" in os.environ, "extended board sweep")
     def test_all_finite_kernel_inputs(self):
-        run = compile_mlir(Path(os.environ["BOARD_SWEEP"]).read_text())
+        run = kernel("BOARD_SWEEP")
         n = 1 << 20
         t, e = torch.empty(n), torch.empty(n)
         for start in range(0, 0x7F800000, n):

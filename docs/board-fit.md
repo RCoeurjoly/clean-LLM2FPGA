@@ -7,26 +7,21 @@ over all 50,257 rows. The host tokenizes the prompt and can feed the result
 back. All decoder layers, the weights, the key/value cache and the
 vocabulary search reside on the FPGA. The context holds 32 input tokens.
 
-The [previously tested 1M design](#corrected-1m-results) routed at the requested
-10 MHz and occupied 927 of 955 BRAM tiles. The [offline checks](#what-verification-covers)
-start with the quantized PyTorch model. [On the board](#corrected-1m-hardware-run),
-the corrected image matched **844 of 844 predictions**, including both
-previously failing positions and 32 close decisions. The same inputs
-matched all **42,416,908** logit bit patterns in the MLIR replay.
+The [current 1M image](#nixpkgs-torch-mlir-hardware-run) matched **1,250/1,250**
+tied INT8 PyTorch predictions on the FPGA. The [offline checks](#what-verification-covers)
+also compare logits and cache contents.
 
 The [review notes](MAINTAINABILITY.md#1m-numerical-correctness-and-compiler-simplification)
 identify the local compiler changes, the upstream alternatives tested and
 the [source counts](MAINTAINABILITY.md#measuring-the-review-size).
 
-For the standalone compiler and its PyTorch export interface, see
-[Compile a PyTorch export to RTL](compiler.md). The placement, timing and
-hardware measurements below describe the recorded bitstreams. Changes to
-the compiler require a fresh implementation run to establish those results
-for a new bitstream.
+For the standalone compiler, see [Compile a PyTorch export to RTL](compiler.md).
+Placement, timing and hardware measurements apply only to the recorded builds.
 
-**Current build status.** All profiles use [the same Yosys stages](../pipeline/rtl/synthesis.nix).
-`direct` and `torchao` export `model_top` after memory mapping. The board
-profile expects `ypcb.sv` alongside the generated model RTL and continues
+**Current build status.** All five board models reach [Yosys](../pipeline/rtl/synthesis.nix).
+The standalone `direct` and `torchao` profiles reach flat MLIR. Their
+[runtime index checks](notes.org) block Calyx emission. The board
+profile uses `ypcb.sv` alongside the generated model RTL and continues
 through logic and I/O mapping. [Board implementation](../pipeline/rtl/board.nix)
 passes that netlist and the XDC constraints to nextpnr. Its native
 utilization, timing and placement reports replace the old Python hooks.
@@ -35,21 +30,17 @@ The [`board-verified` target](../tests/bitstream.nix) checks the routed clock
 against 10 MHz and decodes the bitstream to verify the memory images and
 clock configuration.
 
-The current 1M build uses nextpnr's static placer followed by its BRAM
-grouping pass. This pass groups 966 RAMs by the read multiplexers they
-drive, then runs the heap placer with a density limit of 0.35 to leave
-room for routing. The XC7K480T needs `-o bram-place=force` to enable this
-pass because nextpnr has no measured clock delay table for this device.
-All site selection is automatic.
+The 2026-12-30 build uses Nixpkgs Torch-MLIR and one static placement
+with nextpnr's default seed. The XC7K480T lacks measured clock delays
+for the optional BRAM regrouping pass. Removing the forced second pass
+and heap density override let router2 finish in 33 iterations with zero
+overused wires and zero architecture violations. The estimate for
+`accelerator_clk` is 15.08 MHz. The target remains 10 MHz.
 
-This placement occupies 928 of 955 BRAM tiles. Router2 converged in 13
-iterations with zero overused wires and zero architecture violations.
-The estimated frequency of `accelerator_clk` after routing was 15.50 MHz.
-Reading the generated bitstream back verified all 46,336 configuration
-frames, including the data, parity and modes of every placed RAM. On the
-[physical board](#user1-restart-test), this image matched the tied INT8
-model on **226 of 226** fixed inputs. The 844 predictions above belong
-to the earlier image.
+The design uses 37,399 LUT sites, 10,335 flip-flop sites and 925 of
+955 BRAM tiles. Decoding the image verified all 46,336 frames and all
+966 RAM cells. The [December 29 run](#user1-restart-test) used a
+different image with a second placement, 928 tiles and a 15.50 MHz estimate.
 
 The default package is `tinystories-1M-board-bitstream`. Build it with
 
@@ -189,18 +180,15 @@ Each target uses the same PyTorch → MLIR → Calyx → Yosys → OpenXC7
 pipeline, on-chip storage and device limits. Only 1M fits this board.
 Build the `-fit` target for a pack-only utilization report, even for
 oversized designs. Placement still requires a design that fits.
-The table records the earlier Calyx
-allocations before synthesis and packing. Rebuild the memory reports below
-for current allocations after changes to lowering.
-All five models use 16 attention heads.
+These Calyx allocations precede packing. All five models use 16 attention heads.
 
 | Checkpoint | Layers | Width | Vocabulary (MiB) | Total (MiB) | Total / device BRAM |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [1M](https://huggingface.co/roneneldan/TinyStories-1M/blob/main/config.json) | 8 | 64 | 3.451 | 4.027 | 0.96× |
-| [3M](https://huggingface.co/roneneldan/TinyStories-3M/blob/main/config.json) | 8 | 128 | 6.902 | 8.799 | 2.10× |
-| [8M](https://huggingface.co/roneneldan/TinyStories-8M/blob/main/config.json) | 8 | 256 | 13.803 | 20.595 | 4.91× |
-| [28M](https://huggingface.co/roneneldan/TinyStories-28M/blob/main/config.json) | 8 | 512 | 27.607 | 53.189 | 12.67× |
-| [33M](https://huggingface.co/roneneldan/TinyStories-33M/blob/main/config.json) | 4 | 768 | 41.410 | 69.807 | 16.63× |
+| [1M](https://huggingface.co/roneneldan/TinyStories-1M/blob/main/config.json) | 8 | 64 | 3.451 | 4.014 | 0.96× |
+| [3M](https://huggingface.co/roneneldan/TinyStories-3M/blob/main/config.json) | 8 | 128 | 6.902 | 8.771 | 2.09× |
+| [8M](https://huggingface.co/roneneldan/TinyStories-8M/blob/main/config.json) | 8 | 256 | 13.803 | 20.535 | 4.89× |
+| [28M](https://huggingface.co/roneneldan/TinyStories-28M/blob/main/config.json) | 8 | 512 | 27.607 | 53.063 | 12.64× |
+| [33M](https://huggingface.co/roneneldan/TinyStories-33M/blob/main/config.json) | 4 | 768 | 41.410 | 69.618 | 16.59× |
 
 For comparison without placement or RTL simulation, build the five JSON
 reports together, or pick a single size and stage.
@@ -224,29 +212,25 @@ exactly at every position of a 32-token input, including IDs 50,256 and 0. All
 `tinystories-<size>-board-*` targets use that size's
 weights and geometry. The short `board-*` names retain the 1M defaults.
 
-For actual mapped resource counts, build the netlist for the desired size.
-This can take hours for the largest models. On a 32 GiB workstation run
-one large synthesis at a time. Use `--max-jobs 1` when requesting multiple
-sizes in one Nix command. The fit check runs after this stage, so the
-netlist and its statistics remain available for oversized designs.
-For example, Yosys reported a peak of 26,205 MB during logic mapping for
-33M, with additional memory needed by ABC.
+On a 32 GiB workstation, use `--max-jobs 1` to synthesize the larger
+sizes in sequence. Mapping 33M logic needed 24,633 MB in Yosys.
+The `-fit` target packs without placement and keeps the netlist available.
 
 ```sh
-nix build .#tinystories-3M-board-netlist -o result-3M-netlist
-cat result-3M-netlist/stat.json
+nix build .#tinystories-3M-board-fit -o result-3M-fit
+jq .utilization result-3M-fit
 ```
 
-The original Yosys counts before placement include the board interface. The LUT estimate
-includes four LUTs per RAM32M. The BRAM budget is 1,910 units of 18 Kib each.
+The 2026-12-30 nextpnr reports include the board interface. Every
+RAMB36E1 occupies two of the 1,910 available 18 Kib units.
 
-| Checkpoint | RAMB36E1 | RAMB18E1 | 18 Kib units | Estimated LUTs | Flip-flops |
+| Checkpoint | RAMB36E1 | RAMB18E1 | 18 Kib units | LUT sites | Flip-flop sites |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1M | 887 | 79 | 1,853 | 47,312 | 5,650 |
-| 3M | 2,008 | 36 | 4,052 | 48,810 | 4,930 |
-| 8M | 4,679 | 67 | 9,425 | 57,941 | 5,032 |
-| 28M | 12,110 | 61 | 24,281 | 79,019 | 4,958 |
-| 33M | 15,870 | 102 | 31,842 | 92,742 | 5,055 |
+| 1M | 882 | 84 | 1,848 | 37,399 | 10,335 |
+| 3M | 1,994 | 27 | 4,015 | 41,502 | 10,390 |
+| 8M | 4,658 | 78 | 9,394 | 50,077 | 10,144 |
+| 28M | 12,073 | 70 | 24,216 | 73,070 | 10,421 |
+| 33M | 15,820 | 106 | 31,746 | 86,741 | 10,641 |
 
 The export check also measures the effect of replacing the input embedding
 with the dequantized INT8 head. On six 32-token calibration windows, the
@@ -354,6 +338,32 @@ agreed with the raw OpenOCD replies. Request times averaged 4.287 seconds.
 The TSV including timings has SHA-256
 `70541fd3a09bd5e45a7adfa488ce4810dc4886b8b856deed37e2fc68544cf474`.
 Separately, `board-infer "Once" -n 4` generated `Once upon a time,`.
+
+## Nixpkgs Torch-MLIR hardware run
+
+On 2026-12-30 the JTAG-HS3 detected one XC7K480T, IDCODE `0x23751093`.
+After checking both SHA-256 values, we loaded the default 1M image
+into volatile SRAM at 6 MHz. The loader reported `isc_done 1 isc_ena 0 init 1 done 1`.
+
+| File | SHA-256 |
+|---|---|
+| `tinystories.bit` | `8d436b1055cd6717f0433b84a224694650461cc76c191fb5ea330beb3b5011a9` |
+| `reference.json` | `3c467ae10d23422a3e049ce884d88d8536c833e161ae949a48d956a9997b1b9f` |
+
+After changing netlist compression for all sizes, the rebuilt 1M file
+had SHA-256 `b938247886084e4b8d49dac7846125811f74d345520f7daf6b07d72ea4fda6dd`.
+Only four digits in the header time changed. The 18,735,004 configuration
+bytes matched the loaded image exactly.
+
+With OpenOCD at 1 MHz, `board-verify --all` matched **226/226** tied
+INT8 winners. All 226 busy and completion pairs matched the raw replies.
+Requests averaged 3.717 seconds including polling. Feeding the FPGA's
+own predictions back from `Once` matched another 32/32 in 119.023 seconds.
+The remaining 992 predictions covered repeated, alternating and seeded
+inputs, both ends of all 197 vocabulary pages, 32 close decisions and
+342 cache checks. Changing only the first ID in a full context changed
+the last winner from 290 to 364. Restarting with the original history
+returned 290 again. All 1,250 requests averaged 3.726 seconds.
 
 ## Corrected 1M hardware run
 
@@ -511,30 +521,24 @@ image.
 | `board-bitstream` | `tinystories.bit`, SHA-256, assembly log, compressed frames, resource, placement and timing reports |
 | `board-verified` | The same image after fit, timing, numerical, RTL and decoded frame checks, with `verification.log`, `reference.json` and checksums for both image and reference |
 
-The `direct-*` and `torchao-*` profiles continue to return full logit tensors.
-Their [RTL comparison](rtl-comparison.md)
-counts 878,598,784 allocated bits for the TorchAO implementation. The
+The [historical RTL comparison](rtl-comparison.md) counts 878,598,784
+allocated bits for the standalone TorchAO implementation. The
 XC7K480T has 955 blocks of 36 Kib each, or 35,205,120 bits. An allocation
 alone cannot predict packing losses or routing feasibility. Device limits
 come from AMD's [7 Series selection guide](https://www.amd.com/content/dam/xilinx/support/documents/selection-guides/7-series-product-selection-guide.pdf#page=4)
 and [UG474](https://docs.amd.com/r/en-US/ug474_7Series_CLB/7-Series-FPGA-CLB-Resources?contentId=tirdSQuWvngmLJiyt9ARvw).
 
-The 1M board profile has 87 logical memories. Their sizes in
-`board-rtl/interface.json` sum to 4.027 MiB.
+The 1M board profile has 78 logical memories totaling 4.014 MiB.
 
 | Allocation | Bits |
 | --- | ---: |
 | Shared embedding and projection | 28,948,032 |
 | Parameters for all eight decoder layers | 3,457,024 |
 | Key and value caches | 1,048,576 |
-| Scratch buffers | 247,552 |
-| Final LayerNorm parameters and causal mask | 12,288 |
+| Scratch buffers and internal constants | 153,216 |
 | Position embeddings | 65,536 |
 | Host input and output | 96 |
-| **Total** | **33,779,104** |
-
-The JSON report groups the last LayerNorm and mask with scratch space
-because Calyx allocates these globals internally.
+| **Total** | **33,672,480** |
 
 ## How the compiler reduces storage
 

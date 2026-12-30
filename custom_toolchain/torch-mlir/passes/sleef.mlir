@@ -1,6 +1,6 @@
 // Adapted from SLEEF's sleefsimdsp.c and df.h at 5a1d179df9cf652951b59010a2d2075372d67f68.
 // Copyright Naoki Shibata and contributors 2010 - 2024.
-// Distributed under the Boost Software License, Version 1.0 (see LICENSE.txt).
+// Distributed under the Boost Software License, Version 1.0 (see LICENSE).
 // The pinned PyTorch AVX2 kernels use expf_u10 and tanhf_u10. These scalar
 // lanes only need the finite input ranges of attention and GELU.
 
@@ -14,15 +14,14 @@ func.func private @pow2(%q: i32) -> f32 {
 }
 
 func.func private @exp_nonpositive(%input: f32) -> f32 {
-  %zero = arith.constant 0.0 : f32
   %one = arith.constant 1.0 : f32
   %limit = arith.constant -104.0 : f32
   %log2e = arith.constant 1.4426950408889634 : f32
   %hi = arith.constant -0.693145751953125 : f32
   %lo = arith.constant -1.428606765330187045e-06 : f32
-  // Causal masking can put -FLT_MAX here. Bound the FP-to-integer cast.
+  // Clamp before integer conversion. exp(-104) already rounds to +0.
   %underflow = arith.cmpf olt, %input, %limit : f32
-  %x = arith.select %underflow, %zero, %input : f32
+  %x = arith.select %underflow, %limit, %input : f32
   %scaled = arith.mulf %x, %log2e : f32
   %q = math.roundeven %scaled : f32
   %r = math.fma %q, %hi, %x : f32
@@ -41,33 +40,19 @@ func.func private @exp_nonpositive(%input: f32) -> f32 {
   %square = arith.mulf %s, %s : f32
   %inc = math.fma %square, %u5, %s : f32
   %base = arith.addf %one, %inc : f32
-  // Split the exponent to round subnormals on the final multiply.
-  %shift = arith.constant 1 : i32
+  // For -150 <= k <= 0, both factors and the first product are normal.
+  %offset = arith.constant 64 : i32
+  %scale = arith.constant 0x1F800000 : f32  // 2^-64
   %k = arith.fptosi %q : f32 to i32
-  %a = arith.shrsi %k, %shift : i32
-  %b = arith.subi %k, %a : i32
-  %fa = func.call @pow2(%a) : (i32) -> f32
-  %fb = func.call @pow2(%b) : (i32) -> f32
-  %partial = arith.mulf %base, %fa : f32
-  %full = arith.mulf %partial, %fb : f32
-  %result = arith.select %underflow, %zero, %full : f32
+  %b = arith.addi %k, %offset : i32
+  %factor = func.call @pow2(%b) : (i32) -> f32
+  %partial = arith.mulf %base, %scale : f32
+  %result = arith.mulf %partial, %factor : f32
   return %result : f32
 }
 
 // Each pair represents a leading float and the rounding error carried into
 // the next operation. The order of these additions is significant.
-func.func private @two_sum(%x: f32, %xl: f32, %y: f32, %yl: f32) -> (f32, f32) {
-  %s = arith.addf %x, %y : f32
-  %v = arith.subf %s, %x : f32
-  %u = arith.subf %s, %v : f32
-  %a = arith.subf %x, %u : f32
-  %b = arith.subf %y, %v : f32
-  %err = arith.addf %a, %b : f32
-  %low = arith.addf %xl, %yl : f32
-  %tail = arith.addf %err, %low : f32
-  return %s, %tail : f32, f32
-}
-
 func.func private @fast_sum(%x: f32, %xl: f32, %y: f32, %yl: f32) -> (f32, f32) {
   %s = arith.addf %x, %y : f32
   %d = arith.subf %x, %s : f32
@@ -96,7 +81,8 @@ func.func private @inverse(%x: f32, %xl: f32) -> (f32, f32) {
 }
 
 func.func private @tanh_f32(%input: f32) -> f32 {
-  %zero = arith.constant 0.0 : f32
+  // Adding -0 preserves either sign of zero, so MLIR can fold it away.
+  %zero = arith.constant -0.0 : f32
   %one = arith.constant 1.0 : f32
   %limit = arith.constant 8.664339742 : f32
   %log2e = arith.constant 1.4426950408889634 : f32
@@ -107,10 +93,11 @@ func.func private @tanh_f32(%input: f32) -> f32 {
   %x = arith.select %sat, %zero, %mag : f32
   %scaled = arith.mulf %x, %log2e : f32
   %q = math.roundeven %scaled : f32
-  %a = arith.mulf %q, %hi : f32
+  // q is 0..12. q * hi and its cancellation with x are exact.
+  %r = math.fma %q, %hi, %x : f32
   %b = arith.mulf %q, %lo : f32
-  %r, %rl = func.call @two_sum(%x, %zero, %a, %zero) : (f32, f32, f32, f32) -> (f32, f32)
-  %s, %sl = func.call @two_sum(%r, %rl, %b, %zero) : (f32, f32, f32, f32) -> (f32, f32)
+  // Even when |r| < |b|, r is a multiple of the coarser input ULP.
+  %s, %sl = func.call @fast_sum(%r, %zero, %b, %zero) : (f32, f32, f32, f32) -> (f32, f32)
   %c0 = arith.constant 0.1980960224e-3 : f32
   %c1 = arith.constant 0.1394256484e-2 : f32
   %c2 = arith.constant 0.8333456703e-2 : f32
@@ -120,17 +107,19 @@ func.func private @tanh_f32(%input: f32) -> f32 {
   %u1 = math.fma %c0, %s, %c1 : f32
   %u2 = math.fma %u1, %s, %c2 : f32
   %u = math.fma %u2, %s, %c3 : f32
+  // |s| < 0.347 keeps the larger addend first in each fast_sum.
   %t0, %l0 = func.call @product(%s, %sl, %u, %zero) : (f32, f32, f32, f32) -> (f32, f32)
-  %t1, %l1 = func.call @two_sum(%t0, %l0, %c4, %zero) : (f32, f32, f32, f32) -> (f32, f32)
+  %t1, %l1 = func.call @fast_sum(%c4, %zero, %t0, %l0) : (f32, f32, f32, f32) -> (f32, f32)
   %t2, %l2 = func.call @product(%s, %sl, %t1, %l1) : (f32, f32, f32, f32) -> (f32, f32)
-  %t3, %l3 = func.call @two_sum(%t2, %l2, %c5, %zero) : (f32, f32, f32, f32) -> (f32, f32)
+  %t3, %l3 = func.call @fast_sum(%c5, %zero, %t2, %l2) : (f32, f32, f32, f32) -> (f32, f32)
   %sq = arith.mulf %s, %s : f32
   %nsq = arith.negf %sq : f32
   %err = math.fma %s, %s, %nsq : f32
   %twice = arith.addf %s, %s : f32
   %tail = math.fma %twice, %sl, %err : f32
   %t4, %l4 = func.call @product(%sq, %tail, %t3, %l3) : (f32, f32, f32, f32) -> (f32, f32)
-  %t5, %l5 = func.call @two_sum(%s, %sl, %t4, %l4) : (f32, f32, f32, f32) -> (f32, f32)
+  %tails = arith.addf %sl, %l4 : f32
+  %t5, %l5 = func.call @fast_sum(%s, %zero, %t4, %tails) : (f32, f32, f32, f32) -> (f32, f32)
   %t, %tl = func.call @fast_sum(%one, %zero, %t5, %l5) : (f32, f32, f32, f32) -> (f32, f32)
   %k = arith.fptosi %q : f32 to i32
   %scale = func.call @pow2(%k) : (i32) -> f32

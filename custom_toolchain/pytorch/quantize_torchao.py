@@ -20,32 +20,20 @@ def quantize(model):
     return model
 
 
-def int_mm(left, right):
-    # Preserve signed INT8 values and INT32 accumulation in portable ATen.
-    return torch.mm(left.to(torch.int32), right.to(torch.int32))
-
-
-def export_model(model, tokens, *args):
-    unwrap_tensor_subclass(model)
-    model.requires_grad_(False)
+def export_model(model, *args):
+    unwrap_tensor_subclass(model).requires_grad_(False)
     # PyTorch 2.9's archive loader reconstructs Parameters with requires_grad=True.
     # Store integer weights as buffers so they can be loaded without gradients.
-    for name, value in list(model.named_parameters()):
-        if not value.is_floating_point() and not value.is_complex():
-            parent, _, attribute = name.rpartition(".")
-            owner = model.get_submodule(parent)
-            delattr(owner, attribute)
-            owner.register_buffer(attribute, value.detach())
-    program = torch.export.export(model, (tokens, *args), strict=False)
-    # Use TorchAO's own implementations, keeping its scale, rounding and range.
-    table = {
-        getattr(torch.ops.torchao, name).default: decompositions[
-            getattr(torch.ops.torchao, name).default
-        ]
-        for name in ("choose_qparams_affine", "quantize_affine")
-    }
-    table[torch.ops.aten._int_mm.default] = int_mm
-    return program.run_decompositions(table)
+    for owner in model.modules():
+        for name, value in list(owner.named_parameters(recurse=False)):
+            if not value.is_floating_point() and not value.is_complex():
+                delattr(owner, name)
+                owner.register_buffer(name, value.detach())
+    program = torch.export.export(model, args)
+    # Keep TorchAO's quantization rules and leave INT8 matmul to Torch-MLIR.
+    ao = torch.ops.torchao
+    ops = ao.choose_qparams_affine.default, ao.quantize_affine.default
+    return program.run_decompositions({op: decompositions[op] for op in ops})
 
 
 if __name__ == "__main__":

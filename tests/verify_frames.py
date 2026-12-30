@@ -136,8 +136,11 @@ def enabled(db, tile, frames):
 def check_controls(config, clocks):
     if "BSCAN.JTAG_CHAIN_1" not in config:
         raise ValueError("missing USER1 configuration")
-    if len(clocks) != 1 or "MMCME2_ADV.DIVCLK_DIVCLK_NO_COUNT[0]" not in clocks[0]:
-        raise ValueError("expected one active MMCM with DIVCLK_DIVIDE=1")
+    required = {"MMCME2_ADV.IN_USE", "MMCME2_ADV.DIVCLK_DIVCLK_NO_COUNT[0]"}
+    for pin in ("PSEN", "PSINCDEC", "PWRDWN", "RST"):
+        required.add(f"MMCME2_ADV.ZINV_{pin}")
+    if len(clocks) != 1 or not required <= clocks[0]:
+        raise ValueError("invalid MMCM controls or input divider")
     features = clocks[0]
     for port, count in (("CLKFBOUT", 8), ("CLKOUT0", 40)):
         prefix = f"MMCME2_ADV.{port}_CLKOUT"

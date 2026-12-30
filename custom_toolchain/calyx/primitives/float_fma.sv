@@ -13,19 +13,10 @@ module std_float_fma #(
   localparam E = WIDTH == 32 ? 8 : 11, S = WIDTH - E;
   wire [WIDTH:0] a, b, c, result;
   wire [WIDTH-1:0] ieee;
-  fNToRecFN #(E, S)
-      decode_a (
-          in0,
-          a
-      ),
-      decode_b (
-          in1,
-          b
-      ),
-      decode_c (
-          in2,
-          c
-      );
+  fNToRecFN #(E, S) decode[2:0] (
+      .in ({in0, in1, in2}),
+      .out({a, b, c})
+  );
   mulAddRecFN #(E, S) calculate (
       .control(1'b1),
       .op(2'b00),

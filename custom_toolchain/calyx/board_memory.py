@@ -1,8 +1,8 @@
 """Report compiled Calyx allocations independently of implementation success."""
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def memory_shapes(interface):
@@ -13,30 +13,25 @@ def memory_shapes(interface):
 
 
 def report(config, memories):
-    width = config["hidden_size"]
-    layers = config["num_layers"]
-    cache = 32 * width * layers
-    expected = [
-        (32, 2),
-        (32, 1),
-        (36, config["vocab_size"] * (width // 4)),
-        (32, 32 * width),
-        (32, cache),
-        (32, cache),
-    ]
-    for i, shape in enumerate(expected):
-        if memories[f"mem_{i}"][:2] != shape:
-            raise ValueError(f"mem_{i} does not match checkpoint shape {shape}")
-    bits = {name: w * size for name, (w, size, _) in memories.items()}
+    width, layers = config["hidden_size"], config["num_layers"]
+    positions = 32 * width
+    cache = (32, positions * layers)
+
+    def bits(i, expected=None):
+        w, size, _ = memories[f"mem_{i}"]
+        if expected is not None and (w, size) != expected:
+            raise ValueError(f"mem_{i} does not match checkpoint shape {expected}")
+        return w * size
+
     # External memory order follows the signature of the MLIR step function.
     allocation = {
-        "host": bits["mem_0"] + bits["mem_1"],
-        "vocabulary": bits["mem_2"],
-        "positions": bits["mem_3"],
-        "kv_cache": bits["mem_4"] + bits["mem_5"],
-        "decoder_parameters": sum(bits[f"mem_{i}"] for i in range(6, 25)),
+        "host": bits(0, (32, 2)) + bits(1, (32, 1)),
+        "vocabulary": bits(2, (36, config["vocab_size"] * (width // 4))),
+        "positions": bits(3, (32, positions)),
+        "kv_cache": bits(4, cache) + bits(5, cache),
+        "decoder_parameters": sum(bits(i) for i in range(6, 25)),
     }
-    total = sum(bits.values())
+    total = sum(w * size for w, size, _ in memories.values())
     allocation["scratch"] = total - sum(allocation.values())
     return {
         "hidden_size": width,
@@ -50,8 +45,5 @@ def report(config, memories):
 
 
 if __name__ == "__main__":
-    config, interface = map(Path, sys.argv[1:])
-    result = report(
-        json.loads(config.read_text()), memory_shapes(json.loads(interface.read_text()))
-    )
-    print(json.dumps(result, indent=2))
+    config, interface = (json.loads(Path(p).read_bytes()) for p in sys.argv[1:])
+    print(json.dumps(report(config, memory_shapes(interface)), indent=2))

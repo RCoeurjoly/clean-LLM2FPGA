@@ -1,129 +1,116 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Math/IR/Math.h"
-#include "mlir/Dialect/MemRef/IR/MemRef.h"
+#include "mlir/Dialect/Math/Transforms/Passes.h"
 #include "mlir/IR/BuiltinOps.h"
-#include "mlir/IR/DialectResourceBlobManager.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Pass/Pass.h"
+#include "mlir/Tools/Plugins/PassPlugin.h"
+#include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include <cmath>
 
 using namespace mlir;
+using namespace mlir::arith;
 
 namespace {
-struct PrepareArithmetic
-    : PassWrapper<PrepareArithmetic, OperationPass<ModuleOp>> {
-  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PrepareArithmetic)
-  StringRef getArgument() const final { return "prepare-calyx-arithmetic"; }
-  StringRef getDescription() const final {
-    return "Legalize arithmetic for Calyx";
+LogicalResult expandFloor(math::FloorOp op, PatternRewriter &b) {
+  auto x = op.getOperand();
+  auto negative = NegFOp::create(b, op.getLoc(), x);
+  auto ceil = math::CeilOp::create(b, op.getLoc(), negative);
+  // floor(x) has the magnitude of ceil(-x) and the sign of x, including -0.
+  b.replaceOpWithNewOp<math::CopySignOp>(op, ceil, x);
+  return success();
+}
+
+Value lowerFloat(Operation *op) {
+  ImplicitLocOpBuilder b(op->getLoc(), op);
+  auto x = op->getOperand(0);
+  auto type = dyn_cast<FloatType>(op->getResult(0).getType());
+  if (!type)
+    return {};
+  auto integer = b.getIntegerType(type.getWidth());
+  auto fp = [&](double n) {
+    return ConstantOp::create(b, b.getFloatAttr(type, n));
+  };
+  auto bits = [&](Value v) { return BitcastOp::create(b, integer, v); };
+  if (isa<UIToFPOp>(op))
+    return x.getType().isInteger(1) ? SelectOp::create(b, x, fp(1), fp(0))
+                                    : Value{};
+  auto signMask = APInt::getSignMask(type.getWidth());
+  auto sign = ConstantIntOp::create(b, integer, signMask);
+  if (isa<MinimumFOp, MaximumFOp>(op)) {
+    // arith-expand picks the RHS on equality. Override min(-0,+0) and
+    // max(+0,-0).
+    bool min = isa<MinimumFOp>(op);
+    auto y = op->getOperand(1);
+    auto zero = ConstantIntOp::create(b, integer, 0);
+    auto lhs = CmpIOp::create(b, CmpIPredicate::eq, bits(x), min ? sign : zero);
+    auto rhs = CmpIOp::create(b, CmpIPredicate::eq, bits(y), min ? zero : sign);
+    auto prefer = AndIOp::create(b, lhs, rhs);
+    b.setInsertionPointAfter(op);
+    auto result = SelectOp::create(b, prefer, x, op->getResult(0));
+    op->getResult(0).replaceAllUsesExcept(result, result);
+    return {};
   }
+  if (isa<NegFOp>(op))
+    return BitcastOp::create(b, type, XOrIOp::create(b, bits(x), sign));
+
+  auto rest = ConstantIntOp::create(b, integer, ~signMask);
+  auto raw = bits(x);
+  auto low = AndIOp::create(b, raw, rest);
+  if (isa<math::CopySignOp>(op)) {
+    auto high = AndIOp::create(b, bits(op->getOperand(1)), sign);
+    return BitcastOp::create(b, type, OrIOp::create(b, high, low));
+  }
+  auto magnitude = BitcastOp::create(b, type, low);
+  if (isa<math::AbsFOp>(op))
+    return magnitude;
+
+  // MLIR's roundeven expansion rounds 0x3effffff to 1. At 2^(precision-1)
+  // an ULP is 1, so a single addition rounds directly to an even integer.
+  auto magic = fp(std::ldexp(1.0, type.getFPMantissaWidth() - 1));
+  auto sum = AddFOp::create(b, magnitude, magic);
+  auto rounded = bits(SubFOp::create(b, sum, magic));
+  auto high = AndIOp::create(b, raw, sign);
+  auto value = BitcastOp::create(b, type, OrIOp::create(b, rounded, high));
+  auto small = CmpFOp::create(b, CmpFPredicate::OLT, magnitude, magic);
+  return SelectOp::create(b, small, value, x);
+}
+
+struct PrepareCalyx : PassWrapper<PrepareCalyx, OperationPass<ModuleOp>> {
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(PrepareCalyx)
+  StringRef getArgument() const final { return "prepare-calyx"; }
+  StringRef getDescription() const final { return "Prepare MLIR for Calyx"; }
   void getDependentDialects(DialectRegistry &registry) const final {
-    registry.insert<arith::ArithDialect, memref::MemRefDialect>();
+    registry.insert<ArithDialect, math::MathDialect>();
   }
   void runOnOperation() final {
     IRRewriter b(&getContext());
+    // The upstream expansion adds +0 to an unadjusted -0. Restore its sign.
+    getOperation().walk([&](math::CeilOp op) {
+      b.setInsertionPointAfter(op);
+      auto ceil = math::CopySignOp::create(b, op.getLoc(), op, op.getOperand());
+      b.replaceAllUsesExcept(op, ceil, ceil);
+    });
+    RewritePatternSet patterns(&getContext());
+    populateMathPolynomialApproximationPatterns(patterns, [](StringRef name) {
+      return name == "math.exp" || name == "math.tanh";
+    });
+    math::populateExpansionPatterns(patterns, {"rsqrt", "fpowi", "ceil"});
+    patterns.add(expandFloor);
+    if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
+      return signalPassFailure();
     getOperation().walk([&](Operation *op) {
-      b.setInsertionPoint(op);
-      auto loc = op->getLoc();
-      if (auto global = dyn_cast<memref::GlobalOp>(op)) {
-        if (auto resource = dyn_cast_or_null<DenseResourceElementsAttr>(
-                global.getInitialValueAttr())) {
-          global.setInitialValueAttr(DenseElementsAttr::getFromRawBuffer(
-              resource.getType(),
-              resource.getRawHandle().getBlob()->getData()));
-        }
-      } else if (auto neg = dyn_cast<arith::NegFOp>(op)) {
-        auto type = b.getIntegerType(neg.getType().getIntOrFloatBitWidth());
-        auto sign = arith::ConstantOp::create(
-            b, loc,
-            b.getIntegerAttr(type, llvm::APInt::getSignMask(type.getWidth())));
-        auto bits = arith::BitcastOp::create(b, loc, type, neg.getOperand());
-        auto result = arith::XOrIOp::create(b, loc, bits, sign);
-        b.replaceOpWithNewOp<arith::BitcastOp>(op, neg.getType(), result);
-      } else if (auto round = dyn_cast<math::RoundEvenOp>(op)) {
-        auto type = llvm::cast<FloatType>(round.getType());
-        auto integer = b.getIntegerType(type.getWidth());
-        auto signMask = llvm::APInt::getSignMask(type.getWidth());
-        auto mask = arith::ConstantOp::create(
-            b, loc, b.getIntegerAttr(integer, signMask));
-        auto rest = arith::ConstantOp::create(
-            b, loc, b.getIntegerAttr(integer, ~signMask));
-        auto bits =
-            arith::BitcastOp::create(b, loc, integer, round.getOperand());
-        auto magnitudeBits = arith::AndIOp::create(b, loc, bits, rest);
-        auto magnitude = arith::BitcastOp::create(b, loc, type, magnitudeBits);
-        // At 2^(precision-1), one ULP is 1: addition rounds to an even integer.
-        auto magic = arith::ConstantOp::create(
-            b, loc,
-            b.getFloatAttr(type,
-                           std::ldexp(1.0, type.getFPMantissaWidth() - 1)));
-        auto sum = arith::AddFOp::create(b, loc, magnitude, magic);
-        auto rounded = arith::SubFOp::create(b, loc, sum, magic);
-        auto roundedBits = arith::BitcastOp::create(b, loc, integer, rounded);
-        auto sign = arith::AndIOp::create(b, loc, bits, mask);
-        auto signedBits = arith::OrIOp::create(b, loc, roundedBits, sign);
-        auto value = arith::BitcastOp::create(b, loc, type, signedBits);
-        auto small = arith::CmpFOp::create(b, loc, arith::CmpFPredicate::OLT,
-                                           magnitude, magic);
-        auto result =
-            arith::SelectOp::create(b, loc, small, value, round.getOperand());
-        b.replaceOp(op, result.getResult());
-      } else if (isa<arith::MinimumFOp, arith::MaximumFOp>(op)) {
-        bool minimum = isa<arith::MinimumFOp>(op);
-        auto lhs = op->getOperand(0), rhs = op->getOperand(1);
-        auto predicate =
-            minimum ? arith::CmpFPredicate::ULT : arith::CmpFPredicate::UGT;
-        auto compare = arith::CmpFOp::create(b, loc, predicate, lhs, rhs);
-        auto selected = arith::SelectOp::create(b, loc, compare, lhs, rhs);
-        auto equal =
-            arith::CmpFOp::create(b, loc, arith::CmpFPredicate::OEQ, lhs, rhs);
-        auto bits = arith::BitcastOp::create(
-            b, loc, b.getIntegerType(lhs.getType().getIntOrFloatBitWidth()),
-            lhs);
-        auto zero = arith::ConstantOp::create(
-            b, loc, b.getIntegerAttr(bits.getType(), 0));
-        auto negative = arith::CmpIOp::create(b, loc, arith::CmpIPredicate::slt,
-                                              bits, zero);
-        auto tie = arith::SelectOp::create(
-            b, loc, negative, minimum ? lhs : rhs, minimum ? rhs : lhs);
-        auto result = arith::SelectOp::create(b, loc, equal, tie, selected);
-        auto nan =
-            arith::CmpFOp::create(b, loc, arith::CmpFPredicate::UNO, rhs, rhs);
-        auto output = arith::SelectOp::create(b, loc, nan, rhs, result);
-        b.replaceOp(op, output.getResult());
-      } else if (auto cast = dyn_cast<arith::UIToFPOp>(op)) {
-        if (!cast.getIn().getType().isInteger(1))
-          return;
-        auto type = cast.getType();
-        auto zero =
-            arith::ConstantOp::create(b, loc, b.getFloatAttr(type, 0.0));
-        auto one = arith::ConstantOp::create(b, loc, b.getFloatAttr(type, 1.0));
-        auto result = arith::SelectOp::create(b, loc, cast.getIn(), one, zero);
-        b.replaceOp(op, result.getResult());
-      } else if (isa<math::CopySignOp, math::AbsFOp>(op)) {
-        auto resultType = op->getResult(0).getType();
-        auto type = b.getIntegerType(resultType.getIntOrFloatBitWidth());
-        auto mask = llvm::APInt::getSignMask(type.getWidth());
-        auto rest =
-            arith::ConstantOp::create(b, loc, b.getIntegerAttr(type, ~mask));
-        auto magnitude =
-            arith::BitcastOp::create(b, loc, type, op->getOperand(0));
-        auto low = arith::AndIOp::create(b, loc, magnitude, rest);
-        Value bits = low;
-        if (isa<math::CopySignOp>(op)) {
-          auto sign =
-              arith::ConstantOp::create(b, loc, b.getIntegerAttr(type, mask));
-          auto source =
-              arith::BitcastOp::create(b, loc, type, op->getOperand(1));
-          auto high = arith::AndIOp::create(b, loc, source, sign);
-          bits = arith::OrIOp::create(b, loc, high, low);
-        }
-        auto result = arith::BitcastOp::create(b, loc, resultType, bits);
-        b.replaceOp(op, result.getResult());
+      if (isa<NegFOp, math::RoundEvenOp, MinimumFOp, MaximumFOp, UIToFPOp,
+              math::CopySignOp, math::AbsFOp>(op)) {
+        if (auto result = lowerFloat(op))
+          b.replaceOp(op, result);
       }
     });
   }
 };
 } // namespace
 
-void registerPrepareArithmeticPass() { PassRegistration<PrepareArithmetic>(); }
+extern "C" PassPluginLibraryInfo mlirGetPassPluginInfo() {
+  return {MLIR_PLUGIN_API_VERSION, "Calyx", "0.1.0",
+          [] { PassRegistration<PrepareCalyx>(); }};
+}

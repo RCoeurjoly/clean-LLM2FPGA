@@ -20,7 +20,7 @@ feed expected predictions into the compiler.
   in lintable files. Tests consume build outputs. Building the bitstream
   must not invoke tests or require their outputs. Tool errors stay fatal.
 
-* TODO_NEXT Review by risk [12/32]
+* TODO_NEXT Review by risk [27/32]
 :PROPERTIES:
 :COOKIE_DATA: todo recursive
 :END:
@@ -35,14 +35,14 @@ Use =TAB= to fold a domain and =C-c C-t= on a task to change its state.
 Counts include the tasks below each heading. Mark a review done when
 the change is verified or the reason to keep the code is documented.
 
-** [#A] Reduce custom tooling [11/30]
+** [#A] Reduce custom tooling [25/30]
 
 Review domains in order of risk. Start with [[*Why Calyx emission comes first][Calyx emission]], then board
 memory and floating-point RTL. The exact PyTorch replay covers the
 earlier preparation and Torch-MLIR passes. Review packaging last unless
 a dependency or flag changes numerical behavior or disables a check.
 
-*** [#A] Custom RTL and compiler passes [11/24]
+*** [#A] Custom RTL and compiler passes [21/24]
 
 Try one upstream replacement at a time. Check latency, initialization
 and numerical results.
@@ -54,62 +54,81 @@ Keep the emitter. See the [[*CIRCT replacement review][CIRCT replacement review]
 ***** DONE Compare [[file:../custom_toolchain/calyx/mlir_to_calyx.py::def loop][loop control]] and [[file:../custom_toolchain/calyx/mlir_to_calyx.py::def access][memory handshakes]] with CIRCT
 ***** DONE [[*Signed-cast review][Review and fix signed index casts]]
 
-**** Board RTL [0/2]
+**** Board RTL [1/2]
 Keep [[file:../custom_toolchain/ypcb/ypcb.sv][ypcb.sv]] as the board-top exception. Check initialization, read latency
 and back-to-back requests before replacing either wrapper.
 ***** TODO Replace [[file:../custom_toolchain/calyx/model_memory.sv][model_memory]] with a Calyx sequential memory
-***** TODO Review [[file:../custom_toolchain/calyx/model_top.sv][model_top]] host access and [[file:../custom_toolchain/calyx/emit_memory_files.py][generated bank declarations]]
+***** DONE Review [[file:../custom_toolchain/calyx/model_top.sv][model_top]] host access and [[file:../custom_toolchain/calyx/emit_memory_files.py][generated bank declarations]]
+Both host fixtures passed. Stock =seq_mem_d1= lacks file initialization
+and invalidates the last read on writes. Compare every bank per build.
 
-**** Calyx floating-point RTL [0/2]
+**** Calyx floating-point RTL [2/2]
 Check each primitive against its [[file:../custom_toolchain/calyx/primitives/math.futil][Calyx interface]] and verify when =done=
 signals a valid result.
-***** TODO Compare [[file:../custom_toolchain/calyx/primitives/float_fma.sv][fused multiply-add]] with upstream Calyx
-***** TODO Compare [[file:../custom_toolchain/calyx/primitives/float_div_sqrt.sv][division and square root]] with upstream Calyx
+***** DONE Compare [[file:../custom_toolchain/calyx/primitives/float_fma.sv][fused multiply-add]] with upstream Calyx
+Stock Calyx lacks a fused primitive. Yosys proved the converter array
+equivalent at both precisions.
+***** DONE Compare [[file:../custom_toolchain/calyx/primitives/float_div_sqrt.sv][division and square root]] with upstream Calyx
+The fixed-latency wrapper can return a stale result. Gate requests on
+HardFloat's =outValid= and the registered =done= to prevent a duplicate.
 
-**** Calyx preparation passes [1/6]
+**** Calyx preparation passes [5/6]
 ***** DONE [[*Assertion lowering][Remove the C++ assertion loop]]
-***** TODO Replace [[file:../custom_toolchain/calyx/passes/PrepareMath.cpp][math expansion and floor rewriting]] with upstream passes
-***** TODO Check upstream rounding against [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::math::RoundEvenOp][round-to-nearest-even]]
-***** TODO Review [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::arith::MinimumFOp][min and max]] for NaNs and signed zero
-***** TODO Review remaining [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][constant, sign and Boolean conversions]]
-***** TODO Retire the [[file:../custom_toolchain/calyx/passes/Driver.cpp][pass driver]] when upstream tools cover both passes
+***** TODO Replace [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::expandFloor][math expansion and floor rewriting]] with upstream passes
+***** DONE Check upstream rounding against [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::math::RoundEvenOp][round-to-nearest-even]]
+MLIR 23 expands =roundeven(0x3effffff)= to 1. The nearest integer is 0.
+***** DONE Review [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::MinimumFOp][min and max]] for NaNs and signed zero
+MLIR 23 takes the right operand on ties. Correct =min(-0,+0)= and
+=max(+0,-0)= after expansion until [[https://github.com/llvm/llvm-project/pull/245951][LLVM #245951]] or equivalent lands.
+***** DONE Review remaining [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][constant, sign and Boolean conversions]]
+Stock passes leave sign operations and Boolean-to-float casts in the IR.
+Emit dense constants during import so the C++ pass never reads raw resource buffers.
+***** DONE Load the [[file:../custom_toolchain/calyx/passes.nix][pass plugin]] with =mlir-opt= and retire the driver and CMake
 
-**** Torch-MLIR import [0/3]
-***** TODO Test upstream [[file:../custom_toolchain/torch-mlir/import_torch.py::def freeze_buffers][buffer freezing]]
-***** TODO Check which [[file:../custom_toolchain/torch-mlir/import_torch.py::def quantization_decompositions][quantization decompositions]] are still needed
+**** Torch-MLIR import [2/3]
+***** DONE Use [[file:../custom_toolchain/torch-mlir/import_torch.py][Torch-MLIR's frozen program importer]] for parameters and buffers
+The [[file:../custom_toolchain/torch-mlir/import_torch.py::class DenseLiterals][literal hook]] copies supported tensor bits into MLIR, avoiding
+[[https://github.com/llvm/torch-mlir/pull/4929][stale identities]]. All 16 masks matched their archives. Local and global
+masks first differ at row 256, outside the 32-token replay.
+***** DONE Check which [[file:../custom_toolchain/torch-mlir/import_torch.py::def choose_qparams][quantization decompositions]] are still needed
+Use Inductor on bounds that include zero. Keep the range assertion and
+per-token operations. Division and reciprocal multiplication differ at ties.
 ***** TODO Retire the [[file:../custom_toolchain/torch-mlir/import_torch.py::aten.reciprocal][reciprocal decomposition]] when upstream handles zero correctly
 
-**** Torch-MLIR lowering [6/7]
+**** Torch-MLIR lowering [7/7]
 See the [[*Torch-MLIR replacement review][upstream comparisons and reproducer]] for the numerical constraints.
-***** TODO Retire the copied pass list when the wheel supplies [[*Separate Linalg conversion from verification][separate Linalg conversion]]
+***** DONE [[*Separate Linalg conversion from verification][Emit reductions before the verified pipeline]] and retire the copied pass list
 ***** DONE Compare [[file:../custom_toolchain/torch-mlir/passes/lower.py::def lower][pass selection]] and [[file:../custom_toolchain/torch-mlir/passes/lower.py::def bufferize][bufferization]] with the upstream pipeline
 ***** DONE Check whether we can remove [[file:../custom_toolchain/torch-mlir/passes/lower.py::def contract_bmm][batched matrix multiplication fusion]]
 Keep it. The [[*FMA removal experiment][FMA removal experiment]] found 19 changed predictions on the three larger models.
-***** DONE Review [[file:../custom_toolchain/torch-mlir/passes/lower.py::def materialize_inputs][input materialization]]
+***** DONE Review [[file:../custom_toolchain/torch-mlir/passes/lower.py::def bufferize][input materialization]]
 ***** DONE Check upstream LayerNorm against the [[file:../custom_toolchain/torch-mlir/passes/reductions.py::def layer_norm][local reduction order]]
 ***** DONE Check upstream softmax against the [[file:../custom_toolchain/torch-mlir/passes/reductions.py::def softmax][local reduction order]]
 ***** DONE Compare upstream exp and tanh with the [[file:../custom_toolchain/torch-mlir/passes/sleef.mlir][SLEEF kernels]] and retain their [[file:../custom_toolchain/torch-mlir/passes/LICENSE][license]] while used
 
-*** Custom packaging [0/6]
+*** Custom packaging [4/6]
 
-**** PyTorch dependencies [0/2]
-***** TODO Replace the [[file:../custom_toolchain/torchao/default.nix][TorchAO wheel]] when nixpkgs supplies the required INT8 configuration
-***** TODO Replace the [[file:../custom_toolchain/torch-mlir/default.nix][Torch-MLIR wheel packaging]] with [[https://github.com/NixOS/nixpkgs/pull/608658][nixpkgs Torch-MLIR]] and verify the Python execution engine
-The local Python 3.14 build of PR #608658 (=1fdd8067=) ran a small
-integer addition through =ExecutionEngine=. The [[file:../custom_toolchain/torch-mlir/emit_token_step.py][token step emitter]] rejected
-the pinned 1M decoder and projection because the new parser requires
-different =alignment= syntax on =memref.global= and =memref.alloc=.
-Using generic MLIR syntax in both directions reproduced the pinned
-linked and inlined program byte for byte. The full pipeline still
-uses Python 3.11 and the pinned wheel. See [[*Separate Linalg conversion from verification][the conversion review]].
+**** PyTorch dependencies [2/2]
+***** DONE Backport [[https://github.com/NixOS/nixpkgs/pull/481663][TorchAO 0.15]] through the [[file:../custom_toolchain/torchao/default.nix][nixpkgs source package]] for version-2 INT8
+The reference snapshot has 0.14.1. All 399 installed Python files match the old wheel.
+***** DONE Replace the wheel with [[https://github.com/NixOS/nixpkgs/pull/608658][nixpkgs Torch-MLIR]] and verify CPU replay
+The [[file:../flake.nix][compiler environment]] uses Python 3.14 and =torch-no-triton= because
+Triton and Torch-MLIR register conflicting LLVM options. The exporter
+and reference stay on Python 3.11 and PyTorch 2.9.1. The [[file:../tests/checks.nix][test derivations]]
+compile the loop and flat programs to native libraries for that Python.
+Only the test copy of the flat program exposes each intermediate logit.
 
-**** Calyx and HardFloat [0/3]
-***** TODO Check whether upstream [[file:../custom_toolchain/calyx/default.nix][Calyx packaging]] installs the float primitives and finds HardFloat
+**** Calyx and HardFloat [1/3]
+***** DONE Check whether upstream [[file:../custom_toolchain/calyx/default.nix][Calyx packaging]] installs the float primitives and finds HardFloat
+Stock Calyx omits =float.futil= and both integer converters. The Verilog
+backend also needs =CALYX_PRIMITIVES_DIR= at runtime. Keep the overlay.
 ***** TODO Replace the [[file:../custom_toolchain/hardfloat/default.nix][HardFloat source package]] with an upstream package
-***** TODO Remove the [[file:../custom_toolchain/calyx/passes.nix][pass derivation]] and [[file:../custom_toolchain/calyx/passes/CMakeLists.txt][CMake build]] with the last local pass
+***** TODO Remove the [[file:../custom_toolchain/calyx/passes.nix][pass derivation]] with the last local pass
 
-**** OpenXC7 [0/1]
-***** TODO Replace [[file:../custom_toolchain/openxc7/default.nix][single-die chip database generation]] with an upstream output
+**** OpenXC7 [1/1]
+***** DONE Replace [[file:../custom_toolchain/openxc7/default.nix][single-die chip database generation]] with [[https://github.com/openXC7/toolchain-nix/pull/24][OpenXC7 #24]]
+The PR pin builds an identical XC7K480T database. Return to main after
+merge. Keep the FASM error guard. Missing features can still exit zero.
 
 ** DONE Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]
 
@@ -120,22 +139,22 @@ image against the frames, placement and RTL. Changing only
 copy changed all five verification derivations and left all five
 bitstream derivations unchanged.
 
-** TODO [[*Evidence for a board run][Review the current bitstream logs]]
+** DONE [[*Evidence for a board run][Review the current bitstream logs]]
 
-Match the derivation to the image, trace warnings through Calyx, Yosys,
-routing and assembly, and record timing and utilization. Keep hardware
-evidence tied to that image.
+The [[file:board-fit.md][1M image]] uses 925 of 955 BRAM tiles. All 119 loop warnings compare a
+register with a constant. Yosys found no latches or combinational loops.
+The decoded MMCM and all 966 BRAM cells matched. JTAG ran at 1 MHz.
 
 ** Why Calyx emission comes first
 
 The [[file:../tests/test_mlir_replay.py::def test_scheduled_model_matches_pytorch][bit-exact PyTorch comparison]] runs flat MLIR on the CPU. Only afterward
-does the [[file:../pipeline/mlir/default.nix::emitCalyx =][pipeline]] invoke the 274-line emitter to choose bit widths, share
+does the [[file:../pipeline/mlir/default.nix::emitCalyx =][pipeline]] invoke the emitter to choose bit widths, share
 arithmetic units and schedule loops and memory accesses. A mistake here
 can survive every numerical replay. The FPGA exposes only the winner.
 
-On 2026-12-29 at =c784a3f6=, the [[file:../custom_toolchain/torch-mlir/emit_token_step.py::def scan][vocabulary scan]] kept the first maximum
+On 2026-12-29 at =c784a3f6=, the [[file:../custom_toolchain/torch-mlir/emit_token_step.py::for row,][vocabulary scan]] kept the first maximum
 among 50,257 logits, as PyTorch does. In a temporary four-score RTL
-simulation we changed the [[file:../custom_toolchain/calyx/mlir_to_calyx.py::185][emitted comparison]] from strict greater-than to
+simulation we changed the [[file:../custom_toolchain/calyx/mlir_to_calyx.py::def comparison][emitted comparison]] from strict greater-than to
 greater-than-or-equal. The injected fault kept the last maximum instead.
 
 | Scores        | PyTorch index | Current RTL | Faulty RTL |
@@ -143,20 +162,17 @@ greater-than-or-equal. The injected fault kept the last maximum instead.
 | [-1, 2, 1, 0] |             1 |           1 |          1 |
 | [-1, 2, 2, 0] |             1 |           1 |          2 |
 
-The [[file:../tests/arithmetic.mlir][arithmetic regression]] contains no floating-point comparison and
-produced identical Calyx with the fault. All 226 fixed 1M predictions
-had a unique maximum in the [[file:../tests/board_vectors.py::def replay][tied INT8 PyTorch replay]]. A fault confined
-to breaking ties in the final scan would therefore escape those vectors.
-The current emitter passed both examples. This was a small RTL probe
-and a CPU replay. We did not run a modified bitstream on the FPGA.
+All 226 fixed 1M predictions had a unique maximum in the [[file:../tests/board_vectors.py::def replay][PyTorch replay]].
+The [[file:../tests/arithmetic.mlir::tie_wins][arithmetic regression]] now checks a tie and a strict improvement.
+In synthesized RTL, injecting the same comparator fault changed the
+last result from −3 to 4 and failed the test. This was a simulation.
 
 ** CIRCT replacement review
 
-The [[file:../pipeline/mlir/default.nix][FPGA pipeline]] uses Nixpkgs' MLIR 23 for =mlir-opt= and the C++ passes.
+The [[file:../pipeline/mlir/default.nix][FPGA pipeline]] uses Nixpkgs' MLIR 23 for =mlir-opt= and the C++ plugin.
 The [[file:../custom_toolchain/calyx/mlir_to_calyx.py][Python emitter]] writes Calyx directly. =nix build .#graph-circt= provides
-CIRCT separately for the experiments below. Its MLIR 24 rejects the
-=alignment= syntax that the Torch-MLIR wheel emits for =memref.global=
-and =memref.alloc=.
+CIRCT separately for the experiments below. Generic MLIR bridges the
+different =alignment= syntax of MLIR 23 and 24 at the Python boundaries.
 
 On 2026-12-29 at =0eb4a06a= we tested the official
 [[https://github.com/llvm/circt/releases/tag/firtool-1.144.0][CIRCT 1.144.0]] and [[https://github.com/llvm/circt/releases/tag/firtool-1.166.1][1.166.1]] releases.
@@ -263,7 +279,7 @@ crashed. Matching bank descriptions cannot establish correct addresses.
   The five board programs only cast between i32 and index.
 - For two dependent FP32 additions, both releases emitted two adders
   in RTL. The current emitter shared one under the same Calyx flags.
-- The [[file:../custom_toolchain/torch-mlir/emit_token_step.py::def scan][winner scan]] starts at negative infinity. Both releases exported
+- The [[file:../custom_toolchain/torch-mlir/emit_token_step.py::for row,][winner scan]] starts at negative infinity. Both releases exported
   =-inf=, which the pinned Calyx parser rejected. Starting a test loop
   from the first score exercised the [[*Why Calyx emission comes first][tie case]]. All three designs read
   addresses 0 through 3 and wrote winners 1, 1 and 3 on successive
@@ -349,15 +365,15 @@ every cache update. The stock pipeline changed all 1,130 updates.
 | MLIR polynomial exp alone               |           299 |             11 |
 | MLIR polynomial tanh alone              |         1,062 |             34 |
 
-Torch-MLIR sums inputs and then squared deviations for LayerNorm. Our
-AVX2 reference uses Welford updates. Stock softmax divides by a serial
-sum. Our version sums by lane and multiplies by the reciprocal.
-Stock loops have zero FMAs, but [[file:../custom_toolchain/calyx/passes/PrepareMath.cpp][MLIR's exp and tanh approximations]]
+Torch-MLIR sums inputs and squared deviations for LayerNorm. AVX2 uses
+Welford updates. Even empty merges matter when squaring overflows.
+Match softmax's eight lanes, tail and reciprocal multiplication.
+Stock loops have zero FMAs, but [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp::populateMathPolynomialApproximationPatterns][MLIR's exp and tanh approximations]]
 introduce 18 per model. The Calyx emitter also rejects their =cmpf uge=.
 
-The 1M decoder already differs before Calyx preparation. With only the
-Torch-to-Linalg stage replaced, 43 of 64 hidden values differ in block 0
-at position 0, token 7454. This command reproduces that expected failure.
+At =bc2f93cb=, replacing only the Torch-to-Linalg stage changed 43 of
+64 hidden values in block 0 at position 0, token 7454. Reproduce the
+failure from that checkout, which used the old Python execution engine.
 
 #+begin_src bash :dir ..
 tools=$(nix build --offline --no-link --print-out-paths .#graph-torch-mlir)
@@ -376,62 +392,37 @@ nix develop --offline .#board-numerics -c bash -eu -c '
 
 *** Separate Linalg conversion from verification
 
-The [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/Passes.cpp#L93-L138][upstream Linalg pipeline]] converts the reduction signatures, then its
-[[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Dialect/TorchConversion/Transforms/VerifyLinalgOnTensorsBackendContract.cpp#L62-L85][verifier]] rejects =func.call @reduction= before we can supply the bodies.
-The [[file:../custom_toolchain/torch-mlir/0001-split-linalg-conversion-from-verification.patch][local Torch-MLIR patch]] exposes the same conversion separately. The
-existing pipeline still verifies by default. The regression test rejects
-the call before inlining and accepts the converted function afterwards.
-
-In [[file:../custom_toolchain/torch-mlir/passes/lower.py::def lower][lower]], replace only the list between =preserve_reductions= and
-=expand_functions=. Keep the existing verifier after inlining.
-
-#+begin_src python
-passes(
-    module,
-    "func.func(torch-decompose-complex-ops),"
-    "torch-backend-to-linalg-on-tensors-conversion-pipeline",
-)
-#+end_src
-
-The first pass handles unmatched reductions. Without it all five models
+The [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/Passes.cpp#L93-L138][upstream Linalg pipeline]] ends with a [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Dialect/TorchConversion/Transforms/VerifyLinalgOnTensorsBackendContract.cpp#L62-L85][verifier]] that rejects
+=func.call @reduction=. After =torch-func-backend-type-conversion=,
+[[file:../custom_toolchain/torch-mlir/passes/lower.py::def preserve_reductions][emit the matched operations]] directly using registered =torch_c= conversions.
+This retires the split-pipeline patch, temporary functions and copied pass list.
+Keep decomposition for unmatched reductions. Without it all five models
 pass, but softmax over dimension 0 of a =2x3xf32= tensor fails to lower.
 
-With patched Torch-MLIR =7d5b120f= through Linalg and pinned tools from
-bufferization onward, the [[file:../tests/test_mlir_replay.py][CPU tests]] matched quantized PyTorch bit for bit
-on all five models, including 56,790,410 logits, cache updates and winners
-at 1,130 positions. The copied list and the shorter pipeline produced
-byte-identical Calyx on that revision. In the upstream TorchToLinalg and
-TorchConversion suites, 36 tests passed and one required StableHLO.
-
-The pinned wheel lacks the new pipeline. Simulating the split with its
-17 conversion passes reproduced all five pinned flat programs byte for
-byte. Review the upgrade separately. It changes Calyx even with the
-copied list, and the pinned tools cannot parse the newer =alignment=
-syntax after bufferization. Printing those loops in generic MLIR form
-let the pinned tools reproduce the same flat programs as in the patched
-experiment.
+On Nixpkgs Torch-MLIR =7d5b120f=, direct conversion preserved the Calyx
+programs and memory layouts at all five sizes. The [[file:../tests/test_mlir_replay.py][CPU tests]] compared
+56,790,410 logits, cache updates and winners at 1,130 positions against
+the pinned PyTorch reference.
 
 *** Other limits on simplifying the pipeline
 
 - StableHLO to Linalg fails on the causal mask constant (=ui8= versus
   =i8=). TOSA rejects =torch.aten.__rshift__.Scalar= in the projection.
-- Removing =materialize_inputs= passed every numerical check in the
-  flat replay. Fusion then moved activation quantization inside three
-  matrix products. On 1M the loop bounds imply 36,992 FP32-to-INT8
-  conversions per decoder block instead of 512. Disabling fusion restores
-  512 but raises the [[file:../custom_toolchain/calyx/board_memory.py][scratch allocation]] from 261,888 to 1,949,024 bits.
+- Torch-MLIR lowers =aten._int_mm= directly to INT8 inputs and INT32
+  accumulation. Widening the operands first introduced six INT64
+  accumulators per decoder. Keep [[file:../custom_toolchain/torch-mlir/passes/lower.py::def bufferize][materialization]] before fusion. Without
+  it the 1M loop bounds imply 36,992 FP32-to-INT8 conversions per block
+  instead of 512. On 8M the same change raises 2,048 to 590,336.
 - Dropping =bufferization.writable=false= left all five flat programs
   unchanged, but a separate =tensor.insert= probe wrote into its input.
   Keep the input protection. One-Shot Bufferize's =copy-before-write=
   passed replay but increased 1M temporary allocations from 60 to 92.
 
-With materialization retained, adding =linalg-fold-unit-extent-dims=
-before =linalg-generalize-named-ops= reduced 1M scratch to 135,456 bits
-while increasing the bank count from 88 to 90. Scratch also fell on 3M
-but grew by about 2% on 8M, 28M and 33M. All five CPU replays and Yosys
-RTL hierarchy checks passed. Calyx warned about unstable loop conditions
-(112 before, 115 after on 1M). Check physical RAM use, timing and FPGA
-predictions before adopting this change.
+Fold unit dimensions into slices before fusion. Promote small buffers
+with =mem2reg= and carry softmax lanes in registers. Together these
+reduced 1M scratch from 241,408 to 153,216 bits and banks from 87 to 78.
+All five sizes preserve the host, parameter and constant banks. All 642
+loop conditions that Calyx flagged compare a register with a constant.
 
 ** Assertion lowering
 
@@ -444,22 +435,21 @@ The pinned optimization passes left all 42 in place. [[https://github.com/llvm/l
 Its LLVM backend can call =abort=. The pinned CIRCT SCF-to-Calyx pass
 rejected the runtime assertion.
 
-On 2026-12-29 we removed the loop. The [[file:../custom_toolchain/torch-mlir/import_torch.py::58][importer]] now uses the PyTorch
+On 2026-12-29 we removed the loop. The [[file:../custom_toolchain/torch-mlir/import_torch.py::aten.reciprocal][importer]] now uses the PyTorch
 decomposition table to express reciprocal as =torch.ones_like(x) / x=.
 [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/TorchToLinalg/Uncategorized.cpp#L1343-L1362][Torch-MLIR lowers tensor division]] directly. This avoids generating those
 guards. A true assertion compiled. False and runtime assertions stopped
-[[file:../custom_toolchain/calyx/mlir_to_calyx.py::265][Calyx emission]]. The standalone =direct= and =torchao= profiles now stop
-on unresolved index bounds.
+[[file:../custom_toolchain/calyx/mlir_to_calyx.py::def block][Calyx emission]]. The standalone =direct= and =torchao= profiles still have
+136 and 4 index guards respectively. Both stop before RTL.
 
-With unchanged pins, all five sizes reached
-RTL. Each MLIR replay matched tied PyTorch on 11,358,082 logits, cache
-updates and 226 winners. The three changed files lost 11 code lines by
-=cloc=. The generated RTL changed and 1M gained 256 bytes of scratch space.
-Fit, timing and FPGA execution still need verification for this design.
+On six standalone prompts the old and new loop programs agreed bit for
+bit. TorchAO matched PyTorch. In =direct=, 8,929,923 of 9,649,344 logits
+differed from PyTorch despite identical winners. OpenBLAS summation order
+explains the first projection. Keep the board comparisons separate.
 
 ** Signed-cast review
 
-Reviewed against =8fa513cb= on 2026-12-29. Applied the [[file:../custom_toolchain/calyx/mlir_to_calyx.py::127][emitter change]]
+Reviewed against =8fa513cb= on 2026-12-29. Applied the [[file:../custom_toolchain/calyx/mlir_to_calyx.py::arith.index_cast][emitter change]]
 and [[file:../tests/arithmetic.mlir::29][exact regression]] from =signed-index-cast-exact.patch=. The Nix
 =calyx-arithmetic= check passed on a fresh run in the working tree.
 
@@ -490,15 +480,14 @@ every FP32 logit bit and new key/value row. Fuzz valid histories of length
 1–32 with recorded seeds. Replaying a prefix after reset must give the
 same outputs regardless of the previous context. Keep the shortest failure.
 
-Check that =readlink -f result= matches
-=nix eval --raw .#tinystories-1M-board-bitstream.outPath=. Review
-=nix log .#tinystories-1M-board-bitstream= and the stage logs. In the
-[[file:risk-review.md][earlier build]], nextpnr defaulted =drck= and =update= to 10 MHz. Verify
-the JTAG timing assumptions separately.
+Match the image to =nix eval --raw .#tinystories-1M-board-bitstream.outPath=.
+Review =nix log .#tinystories-1M-board-bitstream= and the stage logs.
+As in the [[file:risk-review.md][earlier build]], nextpnr defaults =drck= and =update= to 10 MHz.
+OpenOCD uses 1 MHz. Timing reports cannot validate clock crossings.
 
-Record the image and reference hashes with the load result. On that FPGA,
-=nix run .#board-verify -- --all= must return 226 fresh predictions
-matching tied INT8 PyTorch. USER1 exposes only the winner.
+On 2026-12-30, =board-verify --all= matched all 226 tied INT8 winners.
+The [[file:board-fit.md::Nixpkgs Torch-MLIR hardware run][FPGA run]] matched 1,250/1,250 including cache and restart tests.
+Every launch had a fresh busy reply. USER1 exposes only the winner.
 
 * Measure review effort
 
@@ -522,6 +511,7 @@ regression cannot look like a simpler compiler. In =nix develop= run
 the following checks independently of the build.
 
 #+begin_src bash :dir .. :results output
+cloc --fmt=1 --vcs=git custom_toolchain/
 cloc --vcs=git --exclude-dir=docs,tests --exclude-lang=Markdown,Text \
   --force-lang=C++,mlir --force-lang=C++,futil --force-lang=Tcl/Tk,xdc
 cloc --vcs=git --force-lang=C++,mlir tests
