@@ -37,26 +37,24 @@
         };
         synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
         # Keep mlir-opt and the pass plugin on the same SDK.
-        inherit (pkgs.llvmPackages_23) mlir libllvm;
+        inherit (pkgs.llvmPackages_23) libllvm llvm mlir;
         hardfloat = pkgs.callPackage ./custom_toolchain/hardfloat { };
         calyx = pkgs.callPackage ./custom_toolchain/calyx { inherit hardfloat; };
         tools = {
-          inherit (pkgs) openocd;
-          graph-torch-mlir = pkgs.torch-mlir;
+          inherit (pkgs) openocd torch-mlir;
+          inherit (synthesisPkgs) yosys;
+          inherit llvm mlir;
           # Triton's LLVM conflicts with Torch-MLIR when loading torch.export files.
           graph-compiler-python = pkgs.python3.withPackages (ps: [
             ps.torch-mlir
             ps.torch-no-triton
           ]);
-          graph-torch-mlir-sdk = mlir;
-          graph-llvm = pkgs.llvmPackages_23.llvm;
           graph-circt = inputs.circt-nix.packages.${system}.circt.override { enableSlang = false; };
           graph-calyx-opt = pkgs.callPackage ./custom_toolchain/calyx/passes.nix {
             inherit mlir libllvm;
           };
           inherit calyx hardfloat;
           graph-calyx-backend = calyx;
-          graph-yosys = synthesisPkgs.yosys;
           graph-four-state-verifier = synthesisPkgs.iverilog;
         };
         compile =
@@ -143,7 +141,7 @@
             tools.graph-compiler-python
             mlir
             calyx
-            tools.graph-yosys
+            tools.yosys
             tools.graph-four-state-verifier
             openxc7.nextpnr
             synthesisPkgs.python314Packages.vulture

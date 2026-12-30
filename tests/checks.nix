@@ -61,8 +61,8 @@ let
     pkgs.runCommandCC "test-kernel.so"
       {
         nativeBuildInputs = [
-          tools.graph-torch-mlir-sdk
-          tools.graph-llvm
+          tools.mlir
+          tools.llvm
         ];
       }
       ''
@@ -83,7 +83,7 @@ let
         ATEN_CPU_CAPABILITY = "avx2";
         BOARD_MODEL = stages.quantized;
         # torch_mlir.runtime supplies the pure Python NumPy descriptor helpers.
-        PYTHONPATH = "${src}:${tools.graph-torch-mlir}/${tools.graph-compiler-python.sitePackages}";
+        PYTHONPATH = "${src}:${tools.torch-mlir}/${tools.graph-compiler-python.sitePackages}";
         BOARD_LOOPS = kernel "cat ${stages.loops}/model.mlir";
         BOARD_FLAT = kernel "${tools.graph-compiler-python}/bin/python ${./mlir_runner.py} ${stages.flat}/model.mlir";
       }
@@ -101,7 +101,7 @@ in
   frames = check "tinystories-frame-check" "test_frames" [ ./verify_frames.py ] (_: { });
   finite = kernel ''
     cat ${../custom_toolchain/torch-mlir/passes/sleef.mlir} ${./cases/board-math.mlir} \
-      | ${tools.graph-torch-mlir-sdk}/bin/mlir-opt --load-pass-plugin=${tools.graph-calyx-opt} \
+      | ${tools.mlir}/bin/mlir-opt --load-pass-plugin=${tools.graph-calyx-opt} \
           --pass-pipeline='builtin.module(inline,canonicalize,cse,prepare-calyx,
             arith-expand,int-range-optimizations,canonicalize,cse,
             arith-unsigned-when-equivalent,scf-for-to-while)'
@@ -121,7 +121,7 @@ in
     pkgs.runCommand "calyx-arithmetic"
       {
         nativeBuildInputs = [
-          tools.graph-yosys
+          tools.yosys
           tools.graph-four-state-verifier
         ];
       }
@@ -165,7 +165,7 @@ in
     ' ${stages.interface} >> ports.ys
 
     ulimit -s 262144
-    ${tools.graph-yosys}/bin/yosys -Q -q -l "$out" -s ports.ys
+    ${tools.yosys}/bin/yosys -Q -q -l "$out" -s ports.ys
   '';
   numerics = replay { };
   exact = replay {

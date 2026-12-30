@@ -53,7 +53,7 @@ let
     inherit pkgs board variant;
     inherit snapshot quantized;
     inherit (compiler.stages) core-rtl interface calyx;
-    yosys = tools.graph-yosys;
+    inherit (tools) yosys;
   };
   stages = compiler.stages // hardware // { inherit quantized; };
 in

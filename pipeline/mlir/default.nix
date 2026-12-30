@@ -9,8 +9,8 @@
 }:
 let
   inherit (pkgs) lib runCommand;
+  inherit (tools) mlir;
   python = tools.graph-compiler-python;
-  mlir = tools.graph-torch-mlir-sdk;
   backend = tools.graph-calyx-backend;
   lower = "python ${../../custom_toolchain/torch-mlir/passes}/lower.py";
   compile = command: lib.concatStringsSep "\n" (lib.mapAttrsToList command kernels);
