@@ -171,7 +171,7 @@ last result from −3 to 4 and failed the test. This was a simulation.
 ** CIRCT replacement review
 
 The [[file:../pipeline/mlir/default.nix][FPGA pipeline]] uses Nixpkgs' MLIR 23 for =mlir-opt= and the C++ plugin.
-The [[file:../custom_toolchain/calyx/mlir_to_calyx.py][Python emitter]] writes Calyx directly. =nix build .#graph-circt= provides
+The [[file:../custom_toolchain/calyx/mlir_to_calyx.py][Python emitter]] writes Calyx directly. =nix build .#circt= provides
 CIRCT separately for the experiments below. Generic MLIR bridges the
 different =alignment= syntax of MLIR 23 and 24 at the Python boundaries.
 
@@ -291,32 +291,21 @@ crashed. Matching bank descriptions cannot establish correct addresses.
   memories, enabling =write-json= also changed the [[https://github.com/llvm/circt/blob/92f2ad22f0bd7fac1ae0006109aae1713b03226b/lib/Conversion/SCFToCalyx/SCFToCalyx.cpp#L365-L399][pass exit status]] from
   1 to 0 despite an error diagnostic and an empty control sequence.
 
-*** Local CIRCT patches
+*** CIRCT reproducers and experimental fixes
 
-The [[file:../custom_toolchain/circt/repro.mlir][six small reproducers]] run with stock CIRCT. Each patch includes a
-regression test. They apply separately or together to upstream =3112d2c4=
-and =firtool-1.166.1=. Patches 2, 5 and 6 need rebasing for 1.144.0.
-The FPGA build uses none of these patches.
-
-| Patch | Behavior checked |
-|-------+------------------|
-| [[file:../custom_toolchain/circt/0001-flatten-memref-row-major.patch][1. Row-major offsets]] | Each dimension contributes its size once. |
-| [[file:../custom_toolchain/circt/0002-scf-to-calyx-signed-index-casts.patch][2. Index casts]] | Widening preserves the sign in both directions. |
-| [[file:../custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch][3. Error handling]] | A failed conversion exits unsuccessfully with =write-json=. |
-| [[file:../custom_toolchain/circt/0004-calyx-export-float-bits.patch][4. Float constants]] | Export the exact bits, including infinity and NaNs. |
-| [[file:../custom_toolchain/circt/0005-scf-to-calyx-constant-truncf.patch][5. Constant truncation]] | Round scalar constants and reject runtime conversions. |
-| [[file:../custom_toolchain/circt/0006-flatten-memref-views.patch][6. Flat views]] | Remove redundant whole-buffer views and retain strided access. |
-
-Use the LLVM and CIRCT tools on =PATH=. Set =CIRCT= to a clean upstream
-checkout. The commands below run the address probe and check patch
-applicability without changing the checkout.
+The [[file:../custom_toolchain/circt/repro.mlir][six small reproducers]] run with stock CIRCT. To reproduce the address
+calculation with LLVM and CIRCT on =PATH=, run
 
 #+begin_src bash :dir ..
 cases=$(mktemp -d)
 split-file custom_toolchain/circt/repro.mlir "$cases"
 circt-opt --flatten-memref --canonicalize "$cases/offsets.mlir"
-git -C "$CIRCT" apply --check "$PWD"/custom_toolchain/circt/*.patch
 #+end_src
+
+The experimental fixes and their regression tests are in Git at
+=260f0767:custom_toolchain/circt=. They covered row-major offsets, signed
+index casts, error reporting, floating-point constants, constant
+truncation and flat views. Neither the FPGA build nor =.#circt= used them.
 
 On 2026-12-29 we rebuilt the three affected libraries with the 1.166.1
 SDK. All 52 tests in the affected upstream directories passed. The
@@ -336,8 +325,9 @@ returned winners 1, 1 and 3 with the original negative-infinity seed.
 With flat input descriptors, CPU replay matched every logit, cache
 update and winner at 226 positions per model for all five sizes.
 
-All five models now reach =math.fma= and stop there. Patch 3 makes that
-failure visible. The pinned Calyx library lacks a fused primitive.
+Even with the fixes, all five models stopped at =math.fma=. The error
+reporting fix made that failure visible with =write-json=. The pinned
+Calyx library lacks a fused primitive.
 Keep =mlir_to_calyx.py= until a fused implementation passes [[file:../tests/arithmetic.mlir][the arithmetic test]].
 Then check the memory images, sharing, all five RTL outputs, 1M fit
 and [[*Evidence for a board run][FPGA predictions]].

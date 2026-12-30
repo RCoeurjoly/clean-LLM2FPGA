@@ -9,12 +9,12 @@ reviewed lines divided by all lines. Each line counts equally.
 #+name: files
 | File                                                              | Lines | Read | Left | Done % | Note |
 |-------------------------------------------------------------------+-------+------+------+--------+------|
-| *Total*                                                           |  4981 |    6 | 4975 |   0.12 |      |
+| *Total*                                                           |  4474 |    6 | 4468 |   0.13 |      |
 |-------------------------------------------------------------------+-------+------+------+--------+------|
 | [[file:../tests/verify_frames.py][tests/verify_frames.py]]                                            |   327 |    0 |  327 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/mlir_to_calyx.py][custom_toolchain/calyx/mlir_to_calyx.py]]                           |   258 |    0 |  258 |   0.00 |      |
 | [[file:../flake.lock][flake.lock]]                                                        |   215 |    0 |  215 |   0.00 |      |
-| [[file:../flake.nix][flake.nix]]                                                         |   205 |    0 |  205 |   0.00 |      |
+| [[file:../flake.nix][flake.nix]]                                                         |   206 |    0 |  206 |   0.00 |      |
 | [[file:../custom_toolchain/torch-mlir/passes/lower.py][custom_toolchain/torch-mlir/passes/lower.py]]                       |   196 |    0 |  196 |   0.00 |      |
 | [[file:../tests/test_frames.py][tests/test_frames.py]]                                              |   191 |    0 |  191 |   0.00 |      |
 | [[file:../tests/test_mlir_replay.py][tests/test_mlir_replay.py]]                                         |   183 |    0 |  183 |   0.00 |      |
@@ -25,21 +25,16 @@ reviewed lines divided by all lines. Each line counts equally.
 | [[file:../custom_toolchain/pytorch/export_board_model.py][custom_toolchain/pytorch/export_board_model.py]]                    |   149 |    0 |  149 |   0.00 |      |
 | [[file:../custom_toolchain/torch-mlir/passes/sleef.mlir][custom_toolchain/torch-mlir/passes/sleef.mlir]]                     |   145 |    0 |  145 |   0.00 |      |
 | [[file:../custom_toolchain/torch-mlir/emit_token_step.py][custom_toolchain/torch-mlir/emit_token_step.py]]                    |   142 |    0 |  142 |   0.00 |      |
-| [[file:../custom_toolchain/circt/0004-calyx-export-float-bits.patch][custom_toolchain/circt/0004-calyx-export-float-bits.patch]]         |   138 |    0 |  138 |   0.00 |      |
 | [[file:../pipeline/mlir/default.nix][pipeline/mlir/default.nix]]                                         |   119 |    0 |  119 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/passes/PrepareArithmetic.cpp][custom_toolchain/calyx/passes/PrepareArithmetic.cpp]]               |   116 |    0 |  116 |   0.00 |      |
-| [[file:../custom_toolchain/circt/0001-flatten-memref-row-major.patch][custom_toolchain/circt/0001-flatten-memref-row-major.patch]]        |   111 |    0 |  111 |   0.00 |      |
 | [[file:../tests/board_vectors.py][tests/board_vectors.py]]                                            |   110 |    0 |  110 |   0.00 |      |
 | [[file:../tests/test_board_export.py][tests/test_board_export.py]]                                        |    93 |    0 |   93 |   0.00 |      |
-| [[file:../custom_toolchain/circt/0005-scf-to-calyx-constant-truncf.patch][custom_toolchain/circt/0005-scf-to-calyx-constant-truncf.patch]]    |    90 |    0 |   90 |   0.00 |      |
 | [[file:../pipeline/rtl/synthesis.nix][pipeline/rtl/synthesis.nix]]                                        |    88 |    0 |   88 |   0.00 |      |
 | [[file:../tests/test_infer.py][tests/test_infer.py]]                                               |    81 |    0 |   81 |   0.00 |      |
-| [[file:../custom_toolchain/circt/0006-flatten-memref-views.patch][custom_toolchain/circt/0006-flatten-memref-views.patch]]            |    81 |    0 |   81 |   0.00 |      |
 | [[file:../tests/verify_board.py][tests/verify_board.py]]                                             |    66 |    0 |   66 |   0.00 |      |
 | [[file:../pipeline/default.nix][pipeline/default.nix]]                                              |    64 |    0 |   64 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/emit_memory_files.py][custom_toolchain/calyx/emit_memory_files.py]]                       |    64 |    0 |   64 |   0.00 |      |
 | [[file:../pipeline/rtl/board.nix][pipeline/rtl/board.nix]]                                            |    63 |    0 |   63 |   0.00 |      |
-| [[file:../custom_toolchain/circt/0002-scf-to-calyx-signed-index-casts.patch][custom_toolchain/circt/0002-scf-to-calyx-signed-index-casts.patch]] |    60 |    0 |   60 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/primitives/float_div_sqrt.sv][custom_toolchain/calyx/primitives/float_div_sqrt.sv]]               |    59 |    0 |   59 |   0.00 |      |
 | [[file:../custom_toolchain/torch-mlir/import_torch.py][custom_toolchain/torch-mlir/import_torch.py]]                       |    57 |    0 |   57 |   0.00 |      |
 | [[file:../custom_toolchain/circt/repro.mlir][custom_toolchain/circt/repro.mlir]]                                 |    56 |    0 |   56 |   0.00 |      |
@@ -56,7 +51,6 @@ reviewed lines divided by all lines. Each line counts equally.
 | [[file:../pipeline/rtl/default.nix][pipeline/rtl/default.nix]]                                          |    40 |    0 |   40 |   0.00 |      |
 | [[file:../tests/formatter.nix][tests/formatter.nix]]                                               |    39 |    0 |   39 |   0.00 |      |
 | [[file:../pipeline/pytorch/tinystories.nix][pipeline/pytorch/tinystories.nix]]                                  |    39 |    0 |   39 |   0.00 |      |
-| [[file:../custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch][custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch]] |    28 |    0 |   28 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/default.nix][custom_toolchain/calyx/default.nix]]                                |    25 |    0 |   25 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/model_memory.sv][custom_toolchain/calyx/model_memory.sv]]                            |    24 |    0 |   24 |   0.00 |      |
 | [[file:../custom_toolchain/openxc7/default.nix][custom_toolchain/openxc7/default.nix]]                              |    21 |    0 |   21 |   0.00 |      |
