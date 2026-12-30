@@ -13,8 +13,7 @@
     nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     openxc7 = {
-      # Use the single-die override from openXC7/toolchain-nix#24.
-      url = "github:openXC7/toolchain-nix/3e20ff93cc4799dfc98bd66734ff4a93845cdb9a";
+      url = "github:openXC7/toolchain-nix";
       inputs.flake-utils.follows = "flake-utils";
     };
     # Standalone CIRCT tools for the lowering experiments.
@@ -83,7 +82,7 @@
           device = "${die}ffg1156";
           part = "${device}-2";
         };
-        openxc7 = import ./custom_toolchain/openxc7 {
+        openxc7 = import ./pipeline/rtl/openxc7.nix {
           inherit target;
           pkgs = inputs.openxc7.inputs.nixpkgs.legacyPackages.${system};
           tools = inputs.openxc7.packages.${system};

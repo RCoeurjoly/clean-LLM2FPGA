@@ -9,12 +9,12 @@ reviewed lines divided by all lines. Each line counts equally.
 #+name: files
 | File                                                              | Lines | Read | Left | Done % | Note |
 |-------------------------------------------------------------------+-------+------+------+--------+------|
-| *Total*                                                           |  4983 |    6 | 4977 |   0.12 |      |
+| *Total*                                                           |  4981 |    6 | 4975 |   0.12 |      |
 |-------------------------------------------------------------------+-------+------+------+--------+------|
 | [[file:../tests/verify_frames.py][tests/verify_frames.py]]                                            |   327 |    0 |  327 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/mlir_to_calyx.py][custom_toolchain/calyx/mlir_to_calyx.py]]                           |   258 |    0 |  258 |   0.00 |      |
-| [[file:../flake.lock][flake.lock]]                                                        |   216 |    0 |  216 |   0.00 |      |
-| [[file:../flake.nix][flake.nix]]                                                         |   208 |    0 |  208 |   0.00 |      |
+| [[file:../flake.lock][flake.lock]]                                                        |   215 |    0 |  215 |   0.00 |      |
+| [[file:../flake.nix][flake.nix]]                                                         |   205 |    0 |  205 |   0.00 |      |
 | [[file:../custom_toolchain/torch-mlir/passes/lower.py][custom_toolchain/torch-mlir/passes/lower.py]]                       |   196 |    0 |  196 |   0.00 |      |
 | [[file:../tests/test_frames.py][tests/test_frames.py]]                                              |   191 |    0 |  191 |   0.00 |      |
 | [[file:../tests/test_mlir_replay.py][tests/test_mlir_replay.py]]                                         |   183 |    0 |  183 |   0.00 |      |
@@ -56,15 +56,16 @@ reviewed lines divided by all lines. Each line counts equally.
 | [[file:../pipeline/rtl/default.nix][pipeline/rtl/default.nix]]                                          |    40 |    0 |   40 |   0.00 |      |
 | [[file:../tests/formatter.nix][tests/formatter.nix]]                                               |    39 |    0 |   39 |   0.00 |      |
 | [[file:../pipeline/pytorch/tinystories.nix][pipeline/pytorch/tinystories.nix]]                                  |    39 |    0 |   39 |   0.00 |      |
-| [[file:../custom_toolchain/openxc7/default.nix][custom_toolchain/openxc7/default.nix]]                              |    31 |    0 |   31 |   0.00 |      |
 | [[file:../custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch][custom_toolchain/circt/0003-scf-to-calyx-propagate-failures.patch]] |    28 |    0 |   28 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/default.nix][custom_toolchain/calyx/default.nix]]                                |    25 |    0 |   25 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/model_memory.sv][custom_toolchain/calyx/model_memory.sv]]                            |    24 |    0 |   24 |   0.00 |      |
+| [[file:../custom_toolchain/openxc7/default.nix][custom_toolchain/openxc7/default.nix]]                              |    21 |    0 |   21 |   0.00 |      |
 | [[file:../custom_toolchain/hardfloat/default.nix][custom_toolchain/hardfloat/default.nix]]                            |    19 |    0 |   19 |   0.00 |      |
 | [[file:../tests/cases/board-math.mlir][tests/cases/board-math.mlir]]                                       |    16 |    0 |   16 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/passes.nix][custom_toolchain/calyx/passes.nix]]                                 |    16 |    0 |   16 |   0.00 |      |
 | [[file:../custom_toolchain/torchao/default.nix][custom_toolchain/torchao/default.nix]]                              |    15 |    0 |   15 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/primitives/math.futil][custom_toolchain/calyx/primitives/math.futil]]                      |    14 |    0 |   14 |   0.00 |      |
+| [[file:../pipeline/rtl/openxc7.nix][pipeline/rtl/openxc7.nix]]                                          |    12 |    0 |   12 |   0.00 |      |
 | [[file:../pipeline/pytorch/calibration.json][pipeline/pytorch/calibration.json]]                                 |     8 |    0 |    8 |   0.00 |      |
 | [[file:../custom_toolchain/ypcb/ypcb.xdc][custom_toolchain/ypcb/ypcb.xdc]]                                    |     7 |    0 |    7 |   0.00 |      |
 | [[file:../pyproject.toml][pyproject.toml]]                                                    |     3 |    3 |    0 | 100.00 |      |

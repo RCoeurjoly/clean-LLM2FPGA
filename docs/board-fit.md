@@ -514,7 +514,7 @@ image.
 | `board-rtl` | Calyx-generated kernel, external memory bindings and matching initialization images |
 | `board-ram` | Yosys block and distributed RAM mapping checkpoint |
 | `board-netlist` | Xilinx cell mapping, structural checks and compressed JSON netlist |
-| [`openxc7-chipdb`](../custom_toolchain/openxc7/default.nix) | One nextpnr database for the `xc7k480t` die, shared by every model size through `xc7k480tffg1156.bin` |
+| [`openxc7-chipdb`](../pipeline/rtl/openxc7.nix) | One nextpnr database for the `xc7k480t` die, shared by every model size through `xc7k480tffg1156.bin` |
 | `board-fit` | Pre-placement resource counts and limits |
 | `board-place` | Packed and placed nextpnr design and placement log |
 | `board-route` | Routing, post-route timing, block RAM locations and compressed FASM |

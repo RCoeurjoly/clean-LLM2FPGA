@@ -126,9 +126,10 @@ backend also needs =CALYX_PRIMITIVES_DIR= at runtime. Keep the overlay.
 ***** TODO Remove the [[file:../custom_toolchain/calyx/passes.nix][pass derivation]] with the last local pass
 
 **** OpenXC7 [1/1]
-***** DONE Replace [[file:../custom_toolchain/openxc7/default.nix][single-die chip database generation]] with [[https://github.com/openXC7/toolchain-nix/pull/24][OpenXC7 #24]]
-The PR pin builds an identical XC7K480T database. Return to main after
-merge. Keep the FASM error guard. Missing features can still exit zero.
+***** DONE Replace [[file:../pipeline/rtl/openxc7.nix][single-die chip database generation]] with [[https://github.com/openXC7/toolchain-nix/pull/24][OpenXC7 #24]]
+The RTL pipeline uses the upstream =dies= override to build only the
+XC7K480T database. Keep the [[file:../custom_toolchain/openxc7/default.nix][FASM error guard]] because Project X-Ray
+can report missing features and still exit successfully.
 
 ** DONE Move checks out of [[file:../pipeline/rtl/board.nix][bitstream assembly]]
 

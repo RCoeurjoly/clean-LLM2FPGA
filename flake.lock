@@ -153,17 +153,16 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1798042449,
-        "narHash": "sha256-1h2jqFdbL6Zd7NDaq3yDmhBXXR2hxioV6GGol1riqps=",
+        "lastModified": 1798633313,
+        "narHash": "sha256-PqbAylyuBNCFeUG/9975mzLpLIJFkVZ6Fat0SKuTCcg=",
         "owner": "openXC7",
         "repo": "toolchain-nix",
-        "rev": "3e20ff93cc4799dfc98bd66734ff4a93845cdb9a",
+        "rev": "6d8a57f4a1eaf3d55ff2acc845935bf4e912fa06",
         "type": "github"
       },
       "original": {
         "owner": "openXC7",
         "repo": "toolchain-nix",
-        "rev": "3e20ff93cc4799dfc98bd66734ff4a93845cdb9a",
         "type": "github"
       }
     },
