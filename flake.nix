@@ -9,8 +9,6 @@
       url = "file+https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/tokenizer.json";
       flake = false;
     };
-    # Keep synthesis tools and the Hugging Face fetcher on the same release.
-    nixpkgs-synthesis.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     openxc7 = {
       url = "github:openXC7/toolchain-nix";
@@ -31,17 +29,13 @@
           # TODO(roland): why do we need to allow Unfree? does that conflict with NLnet guidelines?
           config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "torch";
         };
-        snapshots = import ./pipeline/pytorch/tinystories.nix {
-          pkgs = inputs.nixpkgs-synthesis.legacyPackages.${system};
-        };
-        synthesisPkgs = import inputs.nixpkgs-synthesis { inherit system; };
+        snapshots = import ./pipeline/pytorch/tinystories.nix { inherit pkgs; };
         # Keep mlir-opt and the pass plugin on the same SDK.
         inherit (pkgs.llvmPackages_23) libllvm llvm mlir;
         hardfloat = pkgs.callPackage ./custom_toolchain/hardfloat { };
         calyx = pkgs.callPackage ./custom_toolchain/calyx { inherit hardfloat; };
         tools = {
-          inherit (pkgs) openocd torch-mlir;
-          inherit (synthesisPkgs) yosys;
+          inherit (pkgs) openocd torch-mlir yosys;
           inherit llvm mlir;
           # Triton's LLVM conflicts with Torch-MLIR when loading torch.export files.
           compiler-python = pkgs.python3.withPackages (ps: [
@@ -54,7 +48,7 @@
           };
           inherit calyx hardfloat;
           calyx-backend = calyx;
-          four-state-verifier = synthesisPkgs.iverilog;
+          four-state-verifier = pkgs.iverilog;
         };
         compile =
           file:
@@ -143,7 +137,7 @@
             tools.yosys
             tools.four-state-verifier
             openxc7.nextpnr
-            synthesisPkgs.python314Packages.vulture
+            pkgs.python314Packages.vulture
             pkgs.torch-mlir
           ];
         };

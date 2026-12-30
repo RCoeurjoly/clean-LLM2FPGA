@@ -99,29 +99,13 @@
         "type": "github"
       }
     },
-    "nixpkgs-synthesis": {
-      "locked": {
-        "lastModified": 1798433153,
-        "narHash": "sha256-QrYslaqZivGIsnmrhSal4Jb/S4zR0DQvNH4F2uDWxG0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "c0e0185d28c3e3e945c9a937dc59cc1f7ea5c684",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1798585868,
-        "narHash": "sha256-G68zyxqOPNlR7zSknJUiFQQ/P9d+TSnzCz2EkgJE0Qw=",
+        "lastModified": 1798639363,
+        "narHash": "sha256-ZVH4NcARNyfSxkT+1F3CZNoKMt1u5Pr7k4dEqtLLhCY=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "10fb298acbb34c5fffb777a680ab556ce64052ee",
+        "rev": "b499ae07238d17ca8c0eefe17a9b9e481fa2ecff",
         "type": "github"
       },
       "original": {
@@ -173,7 +157,6 @@
         "gpt2-tokenizer": "gpt2-tokenizer",
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-llvm21": "nixpkgs-llvm21",
-        "nixpkgs-synthesis": "nixpkgs-synthesis",
         "openxc7": "openxc7"
       }
     },

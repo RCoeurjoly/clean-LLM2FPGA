@@ -67,8 +67,8 @@ rec {
   netlist = stage "netlist" ''
     read_rtlil ${ram}/model.il${compression}
     ${lib.optionalString board ''
-      # ABC9 needs the parameterized library definitions after reading RTLIL.
-      read_verilog -lib -overwrite -specify +/xilinx/cells_sim.v
+      # Reload the Xilinx timing arcs for ABC9 as synth_xilinx does at startup.
+      read_verilog -lib -overwrite -specify -DTIMING=1 +/xilinx/cells_sim.v
       read_verilog -lib -overwrite +/xilinx/cells_xtra.v
       # The fast preset avoids the white-box limit in &mfs and keeps &verify.
       scratchpad -copy abc9.script.default.fast abc9.script

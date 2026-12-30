@@ -9,12 +9,12 @@ reviewed lines divided by all lines. Each line counts equally.
 #+name: files
 | File                                                              | Lines | Read | Left | Done % | Note |
 |-------------------------------------------------------------------+-------+------+------+--------+------|
-| *Total*                                                           |  4474 |    6 | 4468 |   0.13 |      |
+| *Total*                                                           |  4451 |    6 | 4445 |   0.13 |      |
 |-------------------------------------------------------------------+-------+------+------+--------+------|
 | [[file:../tests/verify_frames.py][tests/verify_frames.py]]                                            |   327 |    0 |  327 |   0.00 |      |
 | [[file:../custom_toolchain/calyx/mlir_to_calyx.py][custom_toolchain/calyx/mlir_to_calyx.py]]                           |   258 |    0 |  258 |   0.00 |      |
-| [[file:../flake.lock][flake.lock]]                                                        |   215 |    0 |  215 |   0.00 |      |
-| [[file:../flake.nix][flake.nix]]                                                         |   206 |    0 |  206 |   0.00 |      |
+| [[file:../flake.nix][flake.nix]]                                                         |   200 |    0 |  200 |   0.00 |      |
+| [[file:../flake.lock][flake.lock]]                                                        |   198 |    0 |  198 |   0.00 |      |
 | [[file:../custom_toolchain/torch-mlir/passes/lower.py][custom_toolchain/torch-mlir/passes/lower.py]]                       |   196 |    0 |  196 |   0.00 |      |
 | [[file:../tests/test_frames.py][tests/test_frames.py]]                                              |   191 |    0 |  191 |   0.00 |      |
 | [[file:../tests/test_mlir_replay.py][tests/test_mlir_replay.py]]                                         |   183 |    0 |  183 |   0.00 |      |
