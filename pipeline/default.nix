@@ -1,14 +1,10 @@
 {
   pkgs,
   tools,
-  profile,
   snapshot,
 }:
 let
   inherit (pkgs) lib;
-  board = profile == "board";
-  torchao = board || profile == "torchao";
-  variant = lib.optionalString torchao "${profile}-";
   source =
     files:
     lib.fileset.toSource {
@@ -16,14 +12,7 @@ let
       fileset = lib.fileset.unions files;
     };
   model = import ./pytorch {
-    inherit
-      pkgs
-      board
-      torchao
-      variant
-      snapshot
-      source
-      ;
+    inherit pkgs snapshot source;
   };
   inherit (model) quantized;
   compiler = import ./mlir {
@@ -31,27 +20,19 @@ let
     kernels = {
       model = {
         file = "${quantized}/model.pt2";
-        strided = board;
+        strided = true;
       };
-    }
-    // lib.optionalAttrs board {
       projection = {
         file = "${quantized}/projection.pt2";
       };
     };
-    compact = board;
-    caller =
-      if board then
-        {
-          program = ../custom_toolchain/torch-mlir/emit_token_step.py;
-          config = "${snapshot}/config.json";
-        }
-      else
-        null;
+    caller = {
+      program = ../custom_toolchain/torch-mlir/emit_token_step.py;
+      config = "${snapshot}/config.json";
+    };
   };
   hardware = import ./rtl {
-    inherit pkgs board variant;
-    inherit snapshot quantized;
+    inherit pkgs snapshot quantized;
     inherit (compiler.stages) core-rtl interface calyx;
     inherit (tools) yosys;
   };

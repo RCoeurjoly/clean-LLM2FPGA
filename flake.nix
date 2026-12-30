@@ -58,18 +58,6 @@
             kernels.model = { inherit file; };
           }).stages;
         model-snapshot = snapshots."1M";
-        pipeline =
-          profile: snapshot:
-          import ./pipeline {
-            inherit
-              tools
-              profile
-              snapshot
-              ;
-            pkgs = pkgsLlvm21;
-          };
-        direct = pipeline "direct" model-snapshot;
-        torchao = pipeline "torchao" model-snapshot;
         target = rec {
           family = "kintex7";
           die = "xc7k480t";
@@ -85,7 +73,10 @@
         boards = builtins.mapAttrs (
           _: snapshot:
           let
-            compiler = pipeline "board" snapshot;
+            compiler = import ./pipeline {
+              inherit tools snapshot;
+              pkgs = pkgsLlvm21;
+            };
             implementation = import ./pipeline/rtl/board.nix {
               inherit pkgs openxc7 target;
               inherit (compiler.stages) netlist;
@@ -147,8 +138,6 @@
           // pkgs.lib.mapAttrs' (
             size: value: pkgs.lib.nameValuePair "tinystories-${size}-snapshot" value
           ) snapshots
-          // stagePackages "direct" direct.stages
-          // stagePackages "torchao" torchao.stages
           // stagePackages "board" boards."1M".stages
           // pkgs.lib.concatMapAttrs (
             size: board: stagePackages "tinystories-${size}-board" board.stages

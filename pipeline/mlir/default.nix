@@ -5,7 +5,6 @@
   tools,
   kernels,
   caller ? null,
-  compact ? true,
 }:
 let
   inherit (pkgs) lib runCommand;
@@ -74,7 +73,7 @@ let
     loops = pythonStage "loops" (
       name: kernel: ''
         ${lower} loops ${linalg}/${name}.mlir "$out/${name}.mlir" \
-          ${lib.optionalString compact "--fuse"} ${lib.optionalString (kernel.strided or false) "--strided"}
+          --fuse ${lib.optionalString (kernel.strided or false) "--strided"}
       ''
     );
 
@@ -83,7 +82,7 @@ let
         name: _: ''
           ${mlir}/bin/mlir-opt ${loops}/${name}.mlir --mlir-print-op-generic --load-pass-plugin=${tools.calyx-opt} \
             --pass-pipeline='builtin.module(prepare-calyx,arith-expand,
-              ${lib.optionalString compact "int-range-optimizations,"}canonicalize,cse)' -o "$out/${name}.mlir"
+              int-range-optimizations,canonicalize,cse)' -o "$out/${name}.mlir"
         ''
       )
       + lib.optionalString (caller != null) emitAndInlineCaller

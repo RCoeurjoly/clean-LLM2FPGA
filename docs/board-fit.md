@@ -7,7 +7,7 @@ over all 50,257 rows. The host tokenizes the prompt and can feed the result
 back. All decoder layers, the weights, the key/value cache and the
 vocabulary search reside on the FPGA. The context holds 32 input tokens.
 
-The [current 1M image](#nixpkgs-torch-mlir-hardware-run) matched **1,250/1,250**
+The [1M image tested on 2026-12-30](#nixpkgs-torch-mlir-hardware-run) matched **1,250/1,250**
 tied INT8 PyTorch predictions on the FPGA. The [offline checks](#what-verification-covers)
 also compare logits and cache contents.
 
@@ -19,9 +19,7 @@ For the standalone compiler, see [Compile a PyTorch export to RTL](compiler.md).
 Placement, timing and hardware measurements apply only to the recorded builds.
 
 **Current build status.** All five board models reach [Yosys](../pipeline/rtl/synthesis.nix).
-The standalone `direct` and `torchao` profiles reach flat MLIR. Their
-[runtime index checks](notes.org) block Calyx emission. The board
-profile uses `ypcb.sv` alongside the generated model RTL and continues
+The pipeline uses `ypcb.sv` alongside the generated model RTL and continues
 through logic and I/O mapping. [Board implementation](../pipeline/rtl/board.nix)
 passes that netlist and the XDC constraints to nextpnr. Its native
 utilization, timing and placement reports replace the old Python hooks.
@@ -48,8 +46,10 @@ The default package is `tinystories-1M-board-bitstream`. Build it with
 nix build
 ```
 
-The image is `result/tinystories.bit`. The default build runs assembly
-independently of tests. Before programming, [build the verified bundle](#build-and-check).
+The image is `result/tinystories.bit`. After a lock file change, compare
+`readlink -f result` with `nix eval --raw .#default.outPath` before using
+the linked image or its logs. The default build runs assembly independently
+of tests. Before programming, [build the verified bundle](#build-and-check).
 To run the numerical replay without synthesis, use
 `nix build .#tinystories-1M-board-numerics`. The replay uses
 the [six fixed GPT-2 calibration windows](../pipeline/pytorch/calibration.json), the

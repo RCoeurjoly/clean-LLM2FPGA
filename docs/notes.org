@@ -20,7 +20,7 @@ feed expected predictions into the compiler.
   in lintable files. Tests consume build outputs. Building the bitstream
   must not invoke tests or require their outputs. Tool errors stay fatal.
 
-* TODO_NEXT Review by risk [27/32]
+* TODO_NEXT Review by risk [28/34]
 :PROPERTIES:
 :COOKIE_DATA: todo recursive
 :END:
@@ -35,12 +35,88 @@ Use =TAB= to fold a domain and =C-c C-t= on a task to change its state.
 Counts include the tasks below each heading. Mark a review done when
 the change is verified or the reason to keep the code is documented.
 
+** DONE Retire the standalone TinyStories profiles
+
+Removed 32 =direct-*= and =torchao-*= packages from [[file:../flake.nix][the flake]], including
+the working stages through flat MLIR. The [[*Assertion lowering][assertion review]] found 136
+unresolved index guards in =direct= and four in =torchao=. Both stopped
+at Calyx emission. See the [[file:rtl-comparison.md][historical comparison]] for the earlier runs.
+
+All five sizes use one [[file:../pipeline/default.nix][board pipeline]] with TorchAO quantization and
+the tied INT8 reference. The [[file:compiler.md][generic compiler]] still accepts a single
+PyTorch export. Python, RTL and test sources stayed unchanged.
+
+*** Verification on 2026-12-30
+
+Compared the working tree before and after the change at =4775aa92=
+with Nixpkgs =b0e25d132c27966656423a56bb1f959273bbaffb= in both cases.
+The six files saved 54 lines of Nix and passed =nixfmt --check= and
+=deadnix --fail=.
+
+| Measure                                      | Before | After |
+|----------------------------------------------+--------+-------|
+| Nix code lines in =flake.nix= and =pipeline/= |    633 |   579 |
+| Flake packages                               |    213 |   181 |
+| Flake checks                                 |     12 |    12 |
+| Stages returned by =lib.x86_64-linux.compile= |      9 |     9 |
+
+Every retained package, check and compiler stage kept its derivation
+path, as did the default dev shell and formatter. This includes the
+default 1M bitstream and every size's RTL and resource reports. The
+comparison evaluated build recipes only. It ran no builds or hardware tests.
+
+*** How to review a Nix simplification
+
+Give each diff one change and state what must stay identical. For
+this diff, hold the lock file fixed and compare named derivations.
+Use the Git flake so ignored Python caches stay out of the inputs.
+Run the block from each repository root, saving stdout as =before.json= and
+=after.json= outside the tree. In =diff -u before.json after.json=,
+expect only the 16 package names per retired profile to disappear.
+Investigate the first changed stage if a retained path differs. Even
+one extra newline in the Yosys script changed the netlist and every
+downstream derivation in the first trial.
+
+#+begin_src bash :dir .. :results silent
+set -o pipefail
+nix eval --offline --impure --json --expr '
+  let
+    f = builtins.getFlake ("git+file://" + toString ./.);
+    paths = builtins.mapAttrs (_: drv: drv.drvPath);
+  in {
+    packages = paths f.packages.x86_64-linux;
+    checks = paths f.checks.x86_64-linux;
+    compile = paths (f.lib.x86_64-linux.compile "/tmp/probe.pt2");
+    shell = f.devShells.x86_64-linux.default.drvPath;
+    formatter = f.formatter.x86_64-linux.drvPath;
+  }' | jq -S .
+#+end_src
+
+The probe is a placeholder for evaluation. No archive is read. To
+repeat the line count, use the Nix row of =cloc flake.nix pipeline=
+with cloc 2.12.
+
+** Follow-up diffs in order
+
+1. Remove the XNNPACK path and standalone entry points in [[file:../custom_toolchain/pytorch/quantize.py][quantize.py]]
+   and [[file:../custom_toolchain/pytorch/quantize_torchao.py][quantize_torchao.py]]. Keep the shared model loader, calibration
+   windows and TorchAO helpers. Check board export and numerical replay.
+2. Try removing one [[file:../custom_toolchain/torch-mlir/import_torch.py][import decomposition]] at a time. Compare raw Torch
+   IR for decoder and projection on all five sizes. Exercise the affected
+   operation separately through the generic compiler. Keep the reciprocal
+   workaround until upstream handles zero correctly.
+3. Upstream [[*Calyx and HardFloat][Calyx and HardFloat packaging]] to Nixpkgs. Verify the installed
+   float primitives and runtime lookup before dropping local overrides.
+4. Revisit [[*Board RTL][memory]] and [[*Calyx floating-point RTL][floating-point RTL]] one primitive at a time.
+   Check image initialization, read latency, back-to-back requests and
+   the existing arithmetic counterexamples before replacing a wrapper.
+
 ** [#A] Reduce custom tooling [25/30]
 
-Review domains in order of risk. Start with [[*Why Calyx emission comes first][Calyx emission]], then board
-memory and floating-point RTL. The exact PyTorch replay covers the
-earlier preparation and Torch-MLIR passes. Review packaging last unless
-a dependency or flag changes numerical behavior or disables a check.
+For correctness reviews, start with [[*Why Calyx emission comes first][Calyx emission]], then board memory
+and floating-point RTL. The exact PyTorch replay covers the earlier
+preparation and Torch-MLIR passes. Prioritize a packaging change if it
+alters numerical behavior or disables a check.
 
 *** [#A] Custom RTL and compiler passes [21/24]
 
@@ -118,6 +194,13 @@ and reference stay on Python 3.11 and PyTorch 2.9.1. The [[file:../tests/checks.
 compile the loop and flat programs to native libraries for that Python.
 Only the test copy of the flat program exposes each intermediate logit.
 
+The separate Nixpkgs work on 2026-12-30 gives =torch-mlir-llvm= a stable
+name and hashes the LLVM submodule independently. The aim is to reuse
+LLVM across Torch-MLIR updates when its source and other build inputs
+stay fixed. The proposed =llvm-source= test checks the hash against the
+submodule. The profile trial used the locked Nixpkgs revision without
+the local Nixpkgs edits.
+
 **** Calyx and HardFloat [1/3]
 ***** DONE Check whether upstream [[file:../custom_toolchain/calyx/default.nix][Calyx packaging]] installs the float primitives and finds HardFloat
 Stock Calyx omits =float.futil= and both integer converters. The Verilog
@@ -138,13 +221,24 @@ from the saved pack report, timing from the route report and the decoded
 image against the frames, placement and RTL. Changing only
 =tests/verify_frames.py= and =tests/board_vectors.py= in a temporary
 copy changed all five verification derivations and left all five
-bitstream derivations unchanged.
+bitstream derivations unchanged. On 2026-12-30, =nix-store -q --requisites=
+on the default derivation also showed no dependency on project checks.
 
-** DONE [[*Evidence for a board run][Review the current bitstream logs]]
+** DONE [[*Evidence for a board run][Review the recorded 2026-12-30 bitstream logs]]
 
 The [[file:board-fit.md][1M image]] uses 925 of 955 BRAM tiles. All 119 loop warnings compare a
 register with a constant. Yosys found no latches or combinational loops.
 The decoded MMCM and all 966 BRAM cells matched. JTAG ran at 1 MHz.
+
+** TODO Review the bitstream selected by the updated lock file
+
+At the profile trial, =result= pointed to store output =c7jwcz3b…=.
+The default derivation =83dlpndl…= selected =4811g8dj…=, which was
+absent locally. The linked bitstream's SHA-256 began =086c0b8b…=.
+It differed from both files in the [[file:board-fit.md::Nixpkgs Torch-MLIR hardware run][recorded hardware run]].
+Compare =readlink -f result= with =nix eval --raw .#default.outPath=
+before attributing logs or FPGA results to a build. Follow the
+[[*Evidence for a board run][board review procedure]] when the selected output is available.
 
 ** Why Calyx emission comes first
 
@@ -430,8 +524,8 @@ On 2026-12-29 we removed the loop. The [[file:../custom_toolchain/torch-mlir/imp
 decomposition table to express reciprocal as =torch.ones_like(x) / x=.
 [[https://github.com/llvm/torch-mlir/blob/7d5b120fba4ff73390d7dead9654f1eb007c8740/lib/Conversion/TorchToLinalg/Uncategorized.cpp#L1343-L1362][Torch-MLIR lowers tensor division]] directly. This avoids generating those
 guards. A true assertion compiled. False and runtime assertions stopped
-[[file:../custom_toolchain/calyx/mlir_to_calyx.py::def block][Calyx emission]]. The standalone =direct= and =torchao= profiles still have
-136 and 4 index guards respectively. Both stop before RTL.
+[[file:../custom_toolchain/calyx/mlir_to_calyx.py::def block][Calyx emission]]. The retired =direct= and =torchao= profiles had
+136 and 4 index guards respectively. Both stopped before RTL.
 
 On six standalone prompts the old and new loop programs agreed bit for
 bit. TorchAO matched PyTorch. In =direct=, 8,929,923 of 9,649,344 logits

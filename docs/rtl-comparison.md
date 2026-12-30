@@ -1,10 +1,12 @@
-# TinyStories RTL comparison
+# TinyStories RTL comparison (2026-12-22)
 
-For incremental inference on the YPCB XC7K480T, see the separate
-[board profile and OpenXC7 build](board-fit.md).
+This page records a historical full-sequence experiment. The flake
+has [retired](notes.org) the `direct-*` and `torchao-*` packages,
+including intermediate stages. The commands below are historical.
+The [incremental board build](board-fit.md) continues to use TorchAO.
 
-The original `direct-*` packages retain the XNNPACK PT2E input in
-`custom_toolchain/pytorch/quantize.py`. The separate `torchao-*` packages use the model and scheme
+The original `direct-*` packages used the XNNPACK PT2E input in
+`custom_toolchain/pytorch/quantize.py`. The `torchao-*` packages used the model and scheme
 from `~/TorchLean/compile_tinystories.py`:
 
 - `roneneldan/TinyStories-1M`, using the existing pinned model snapshot.
