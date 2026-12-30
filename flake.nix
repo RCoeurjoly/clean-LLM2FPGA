@@ -44,17 +44,17 @@
           inherit (synthesisPkgs) yosys;
           inherit llvm mlir;
           # Triton's LLVM conflicts with Torch-MLIR when loading torch.export files.
-          graph-compiler-python = pkgs.python3.withPackages (ps: [
+          compiler-python = pkgs.python3.withPackages (ps: [
             ps.torch-mlir
             ps.torch-no-triton
           ]);
-          graph-circt = inputs.circt-nix.packages.${system}.circt.override { enableSlang = false; };
-          graph-calyx-opt = pkgs.callPackage ./custom_toolchain/calyx/passes.nix {
+          circt = inputs.circt-nix.packages.${system}.circt.override { enableSlang = false; };
+          calyx-opt = pkgs.callPackage ./custom_toolchain/calyx/passes.nix {
             inherit mlir libllvm;
           };
           inherit calyx hardfloat;
-          graph-calyx-backend = calyx;
-          graph-four-state-verifier = synthesisPkgs.iverilog;
+          calyx-backend = calyx;
+          four-state-verifier = synthesisPkgs.iverilog;
         };
         compile =
           file:
@@ -137,11 +137,11 @@
           packages = [
             pkgs.cloc
             pkgs.deadnix
-            tools.graph-compiler-python
+            tools.compiler-python
             mlir
             calyx
             tools.yosys
-            tools.graph-four-state-verifier
+            tools.four-state-verifier
             openxc7.nextpnr
             synthesisPkgs.python314Packages.vulture
           ];

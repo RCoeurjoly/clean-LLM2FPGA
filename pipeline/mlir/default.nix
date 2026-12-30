@@ -10,8 +10,8 @@
 let
   inherit (pkgs) lib runCommand;
   inherit (tools) mlir;
-  python = tools.graph-compiler-python;
-  backend = tools.graph-calyx-backend;
+  python = tools.compiler-python;
+  backend = tools.calyx-backend;
   lower = "python ${../../custom_toolchain/torch-mlir/passes}/lower.py";
   compile = command: lib.concatStringsSep "\n" (lib.mapAttrsToList command kernels);
   stage =
@@ -81,7 +81,7 @@ let
     arithmetic = stage "arithmetic" (
       compile (
         name: _: ''
-          ${mlir}/bin/mlir-opt ${loops}/${name}.mlir --mlir-print-op-generic --load-pass-plugin=${tools.graph-calyx-opt} \
+          ${mlir}/bin/mlir-opt ${loops}/${name}.mlir --mlir-print-op-generic --load-pass-plugin=${tools.calyx-opt} \
             --pass-pipeline='builtin.module(prepare-calyx,arith-expand,
               ${lib.optionalString compact "int-range-optimizations,"}canonicalize,cse)' -o "$out/${name}.mlir"
         ''
