@@ -144,6 +144,7 @@
             tools.four-state-verifier
             openxc7.nextpnr
             synthesisPkgs.python314Packages.vulture
+            pkgs.torch-mlir
           ];
         };
         packages =
